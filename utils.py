@@ -31,7 +31,9 @@ def create_2d_grid(n_pts_per_dim: int = 50)-> tuple[torch.Tensor, torch.Tensor, 
     return grid_pts, xx, yy
 
 # Helper function for plotting
-def plot_2d_field(xx: np.ndarray, yy: np.ndarray, field: np.ndarray, title: str = '2D Field', ax: plt.Axes = None) -> None:
+def plot_2d_field(xx: np.ndarray, yy: np.ndarray, field: np.ndarray, title: str = '2D Field', 
+                  ax: plt.Axes = None,
+                  cmap = "coolwarm") -> None:
     """Plot a 2D field using contourf.
      Args:
          xx (np.ndarray): Meshgrid x-coordinates.
@@ -41,7 +43,7 @@ def plot_2d_field(xx: np.ndarray, yy: np.ndarray, field: np.ndarray, title: str 
      """
     if ax is None:
         fig, ax = plt.subplots(figsize=(6, 5))
-    contour = ax.tricontourf(xx.flatten(), yy.flatten(), field.flatten(), levels=50, cmap='viridis')
+    contour = ax.tricontourf(xx.flatten(), yy.flatten(), field.flatten(), levels=50, cmap=cmap)
     plt.colorbar(contour, ax=ax)
     ax.set_title(title)
     ax.set_xlabel('X [m]')

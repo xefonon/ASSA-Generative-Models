@@ -1,0 +1,321 @@
+---
+title: "VAEs for DOA"
+author: "ASSA — Generative Models"
+format:
+  revealjs:
+    theme: solarized
+    transition: fade
+    slide-level: 2
+    html-math-method: mathjax
+    code-fold: false
+    fig-width: 8
+    fig-height: 6
+jupyter: python3
+
+---
+
+# Overview
+
+1.  The Problem: Direction of Arrival (DoA) Estimation
+2.  The Tool: Variational Autoencoder (VAE) for Generative Modeling
+3.  The Physics: Microphone Array Manifold Vector
+4.  The Implementation: VAE in Pyro for DoA
+5.  Training and Results
+
+-----
+
+## Part 1 — The Problem
+
+**Goal:** Estimate the angle $\theta$ of a sound source from a single snapshot of a microphone array.
+
+**Data:** $\mathbf{y} \in \mathbb{C}^M$
+
+  - $\mathbf{y}$: Frequency-domain snapshot (complex-valued) across $M$ microphones.
+  - **Microphone Array:** e.g., Uniform Linear Array (ULA).
+
+**Traditional Methods:**
+
+  - **Beamforming (e.g., MUSIC, ESPRIT):** High resolution but sensitive to model mismatch, noise, and source correlation.
+
+**The Bayesian Approach:**
+
+  - Model the *data generation process* and infer a posterior distribution $p(\theta | \mathbf{y})$.
+
+---
+
+## Part 1 — Array Signal Model
+
+The complex pressure at the microphones $\mathbf{y}$ is modeled as a product of the source signal $s$ and the **manifold vector** $\mathbf{a}(\theta)$:
+
+$$\mathbf{y} = s \mathbf{a}(\theta) + \boldsymbol{\epsilon}$$
+
+  - $s \sim \mathcal{C N}(0, \sigma_s^2)$: Complex source signal amplitude.
+  - $\boldsymbol{\epsilon} \sim \mathcal{C N}(\mathbf{0}, \sigma_{\epsilon}^2 \mathbf{I})$: Complex Gaussian noise.
+  - $\mathbf{a}(\theta)$: **Manifold Vector** (or steering vector) - encodes phase delays across microphones.
+
+$$\mathbf{a}(\theta) = \left[1, e^{-j k d \sin(\theta)}, e^{-j k 2d \sin(\theta)}, \ldots, e^{-j k (M-1)d \sin(\theta)}\right]^T$$
+
+---
+
+## Part 2 — The Tool: Variational Autoencoder (VAE)
+
+**VAE:** A generative model that learns a probabilistic mapping from data $\mathbf{y}$ to a compact latent space $\mathbf{z}$.
+
+**Core Components:**
+
+1.  **Generative Model (Decoder):** $p_{\theta}(\mathbf{y} | \mathbf{z})$
+      * Models how data is generated from the latent variables.
+2.  **Inference Model (Encoder):** $q_{\phi}(\mathbf{z} | \mathbf{y})$
+      * Approximates the true, intractable posterior $p(\mathbf{z} | \mathbf{y})$.
+
+**Objective:** Maximize the **Evidence Lower Bound (ELBO)** $\mathcal{L}(\theta, \phi)$:
+
+$$\mathcal{L} = \mathbb{E}_{q_{\phi}(\mathbf{z} | \mathbf{y})}\left[\log p_{\theta}(\mathbf{y} | \mathbf{z})\right] - \mathbf{D}_{\text{KL}}(q_{\phi}(\mathbf{z} | \mathbf{y}) \| p(\mathbf{z}))$$
+
+-----
+
+## Part 3 — VAE for DoA Estimation
+
+We adapt the VAE to explicitly infer the angle $\theta$.
+
+**1. Latent Space Redefinition:**
+The latent variable $\mathbf{z}$ is split:
+$$\mathbf{z} = (\mathbf{z}_{sig}, \theta)$$
+
+  - $\mathbf{z}_{sig} \in \mathbb{R}^D$: Latent code for source signal/noise properties.
+  - $\theta \in [-\pi/2, \pi/2]$: The **Direction of Arrival** angle.
+
+**2. The Model (Decoder) $p(\mathbf{y} | \mathbf{z}_{sig}, \theta)$:**
+We use the array signal model, making the decoder physics-informed:
+$$\mathbf{y} \sim \mathcal{C N}(s(\mathbf{z}_{sig}) \mathbf{a}(\theta), \sigma_{\epsilon}^2 \mathbf{I})$$
+
+**3. The Inference (Encoder) $q(\mathbf{z}_{sig}, \theta | \mathbf{y})$:**
+This is the neural network that estimates the parameters of $p(\mathbf{z}_{sig}, \theta | \mathbf{y})$. The network output estimates $\mu_{\theta}(\mathbf{y}), \sigma_{\theta}(\mathbf{y})$, and the parameters for $\mathbf{z}_{sig}$.
+
+-----
+
+## Part 4 — Pyro Implementation
+
+We use Pyro's built-in VAE machinery (`VEC`) to optimize the ELBO.
+
+### Model (Decoder) Definition
+
+The `model` function specifies the joint distribution $p(\mathbf{y}, \mathbf{z})$.
+
+```{python}
+#| echo: true
+import torch
+import pyro
+import pyro.distributions as dist
+import pyro.nn as pnn
+from torch import nn
+import math
+
+# Simple MLP definition for the encoder network
+class MLP(nn.Module):
+    def __init__(self, layer_sizes):
+        super().__init__()
+        layers = []
+        for i in range(len(layer_sizes) - 1):
+            layers.append(nn.Linear(layer_sizes[i], layer_sizes[i+1]))
+            if i < len(layer_sizes) - 2:
+                layers.append(nn.ReLU())
+        self.net = nn.Sequential(*layers)
+
+    def forward(self, x):
+        return self.net(x)
+
+# Constants (M=8 mics, d=lambda/2, k=2*pi/lambda)
+M = 8
+k = 2 * math.pi
+d_norm = 0.5 # d/lambda = 0.5
+sigma_noise = 0.1
+
+def manifold_vector(theta):
+    """Computes the ULA manifold vector a(theta) for a given angle."""
+    m_indices = torch.arange(M).float().to(theta.device)
+    # The phase shift: -j * k * m * d * sin(theta)
+    # k*d is the normalized product here (2*pi * 0.5 = pi)
+    phase_shifts = -1j * k * d_norm * m_indices.unsqueeze(0).T * torch.sin(theta).unsqueeze(0)
+    return torch.exp(phase_shifts) # [M, N_batch]
+
+def model(data):
+    # Set priors for latent variables
+    
+    # 1. Prior for Angle (Direction of Arrival)
+    prior_theta_loc = torch.zeros(1).to(data.device)
+    prior_theta_scale = torch.tensor(math.pi/2).to(data.device)
+    theta = pyro.sample("theta", dist.Normal(prior_theta_loc, prior_theta_scale).to_event(1)) 
+    
+    # 2. Prior for Source Signal Amplitude (Latent Signal Code)
+    z_sig_loc = torch.zeros(1).to(data.device)
+    z_sig_scale = torch.ones(1).to(data.device)
+    z_sig = pyro.sample("z_sig", dist.Normal(z_sig_loc, z_sig_scale).to_event(1))
+    
+    # Decoder: Physics-informed likelihood
+    # Signal amplitude is a function of z_sig (e.g., just z_sig itself)
+    source_amplitude = z_sig.squeeze() 
+    
+    # Compute complex-valued mean: s * a(theta)
+    a_theta = manifold_vector(theta) # [M, 1]
+    mean_complex = source_amplitude * a_theta.squeeze() # [M]
+    
+    # Likelihood (Observation)
+    with pyro.plate("data", M):
+        # Data is complex, so we model real and imag parts separately
+        obs_scale = torch.tensor(sigma_noise).to(data.device)
+        pyro.sample("obs_real", 
+                    dist.Normal(mean_complex.real, obs_scale), 
+                    obs=data.real)
+        pyro.sample("obs_imag", 
+                    dist.Normal(mean_complex.imag, obs_scale), 
+                    obs=data.imag)
+```
+
+-----
+
+## Part 4 — Pyro Implementation (Cont.)
+
+### Guide (Encoder) Definition
+
+The `guide` function defines the approximate posterior $q(\mathbf{z} | \mathbf{y})$ using a neural network.
+
+```{python}
+#| echo: true
+from pyro.infer import SVI, Trace_ELBO
+from pyro.optim import Adam
+
+class Encoder(pnn.PyroModule):
+    def __init__(self, M, hidden_dim=64):
+        super().__init__()
+        # Input: 2*M (real + imag parts of the M mic measurements)
+        self.net = MLP([2 * M, hidden_dim, hidden_dim, 4]) # 4 outputs: mu_theta, sigma_theta, mu_sig, sigma_sig
+
+    def forward(self, y_flat):
+        params = self.net(y_flat)
+        mu_theta, sigma_theta = params[..., 0], params[..., 1].exp()
+        mu_sig, sigma_sig = params[..., 2], params[..., 3].exp()
+        return mu_theta, sigma_theta, mu_sig, sigma_sig
+
+def guide(data):
+    # Flatten complex input data: [M] -> [2*M]
+    y_flat = torch.cat([data.real, data.imag], dim=-1)
+
+    # Use the Encoder network to get parameters for the approximate posterior
+    mu_theta, sigma_theta, mu_sig, sigma_sig = Encoder_net(y_flat)
+
+    # 1. Approximate Posterior for Angle
+    pyro.sample("theta", dist.Normal(mu_theta, sigma_theta).to_event(1))
+
+    # 2. Approximate Posterior for Signal Latent
+    pyro.sample("z_sig", dist.Normal(mu_sig, sigma_sig).to_event(1))
+    
+# Initialize the encoder network
+Encoder_net = Encoder(M) 
+```
+
+-----
+
+## Part 5 — Training and Inference
+
+### Training
+
+We use Stochastic Variational Inference (SVI) to maximize the ELBO.
+
+```{python}
+#| echo: true
+#| eval: false
+# Dummy data generation for the demonstration (in a real scenario, this is a dataset)
+N_data = 1000
+true_angles = (torch.rand(N_data) - 0.5) * math.pi
+true_signals = torch.randn(N_data) # Real source signal for simplicity
+manifold = manifold_vector(true_angles)
+data_y = true_signals * manifold.T + sigma_noise * (torch.randn(N_data, M) + 1j * torch.randn(N_data, M))
+
+# SVI Setup
+optimizer = Adam({"lr": 0.005})
+svi = SVI(model, guide, optimizer, loss=Trace_ELBO())
+
+# Training Loop
+losses = []
+for step in range(1000):
+    loss = svi.step(data_y) # Pass the data
+    losses.append(loss)
+    # if step % 100 == 0:
+    #     print(f"Step {step} Loss: {loss:.2f}")
+
+# Inference: The Encoder is trained!
+```
+
+-----
+
+## Part 5 — Inference: DoA Estimation
+
+After training, the **Guide (Encoder)** provides the angle's posterior.
+
+**DoA Estimate:** The mean $\mu_{\theta}(\mathbf{y})$ from the Guide.
+**Uncertainty:** The standard deviation $\sigma_{\theta}(\mathbf{y})$ from the Guide.
+
+**New Measurement $\mathbf{y}_{\text{new}}$:**
+
+1.  Pass $\mathbf{y}_{\text{new}}$ through the trained **Encoder (Guide)**.
+2.  The output gives the parameters: $(\mu_{\theta}, \sigma_{\theta}, \ldots)$
+3.  The DoA estimate is $\mu_{\theta}$.
+4.  The uncertainty is $\sigma_{\theta}$.
+
+```{python}
+#| echo: true
+#| eval: false
+# Example Inference on a single new point
+y_new = data_y[0] # Take one data point
+
+# Get posterior parameters from the trained Encoder
+with torch.no_grad():
+    y_flat_new = torch.cat([y_new.real, y_new.imag])
+    mu_theta, sigma_theta, _, _ = Encoder_net(y_flat_new)
+
+print(f"True Angle: {true_angles[0].item():.2f} rad")
+print(f"Inferred Mean DoA: {mu_theta.item():.2f} rad")
+print(f"Inferred DoA StdDev: {sigma_theta.item():.3f} rad")
+
+# Visualize the posterior distribution
+# x = torch.linspace(-math.pi/2, math.pi/2, 100)
+# p_theta = dist.Normal(mu_theta, sigma_theta).log_prob(x).exp()
+# plt.plot(x, p_theta.detach().numpy())
+# plt.axvline(true_angles[0].item(), color='r', linestyle='--')
+# plt.title("Approximate Posterior $q(\\theta | \\mathbf{y}_{new})$")
+# plt.show()
+```
+
+:::
+
+::::
+
+-----
+
+## Summary & Key Takeaways
+
+1.  **DoA Estimation is a Bayesian problem:** We infer the posterior distribution $p(\theta | \mathbf{y})$.
+2.  **VAE/SVI is a scalable solution:** It uses neural networks to approximate the intractable posterior $p(\mathbf{z} | \mathbf{y})$, leveraging **Variational Inference** for training.
+3.  **Physics-Informed Modeling:** The standard array signal model is embedded directly in the **Decoder (Model)**, making the VAE a **hybrid (physics + NN)** approach.
+4.  **Pyro is essential:** It provides the framework for defining the probabilistic graphical model (`model`) and the approximate posterior (`guide`), automatically handling the ELBO optimization and gradient calculations.
+5.  **Output:** A principled estimate $\mu_{\theta}$ and its associated uncertainty $\sigma_{\theta}$, overcoming the limitations of point-estimate methods.
+
+-----
+
+## Next Steps & Resources
+
+**Advanced topics:**
+
+  - **Multi-Source DoA:** Extend the latent space to $\mathbf{z} = (\mathbf{z}_{\text{sig}, 1}, \theta_1, \mathbf{z}_{\text{sig}, 2}, \theta_2, \ldots)$.
+  - **Deep Latent Gaussian Models (DLGMs):** Combine the expressive power of neural nets with the tractability of Gaussian priors.
+  - **Custom Priors:** Replace the simple Normal priors with more informative distributions (e.g., Uniform for $\theta$).
+
+**Libraries:**
+
+  - [Pyro](https://pyro.ai/) - Probabilistic Programming with PyTorch
+  - [PyTorch](https://pytorch.org/) - Tensor computation and neural networks
+
+-----
+
+## Thank You\! Questions?

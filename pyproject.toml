@@ -9,6 +9,7 @@ dependencies = [
     "matplotlib>=3.10.7",
     "nbclient>=0.10.2",
     "nbformat>=5.10.4",
+    "pyro-ppl>=1.9.1",
     "pyyaml>=6.0.3",
     "torch>=2.9.0",
     "torchaudio>=2.9.0",

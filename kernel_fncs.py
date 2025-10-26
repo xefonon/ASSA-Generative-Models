@@ -1,274 +1,382 @@
-
-from gpytorch.kernels import Kernel
 import torch
-import math
-from torch.special import spherical_bessel_j0
-from gpytorch.kernels import ScaleKernel, RBFKernel, PeriodicKernel
+from torch import nn
+from gpytorch.kernels import Kernel, RBFKernel, PeriodicKernel
+from torch.special import bessel_j0
+import gpytorch
+import numpy as np
+from typing import Union, Tuple
+from utils import plot_2d_field
+
 
 class IsotropicRBFKernel(Kernel):
-    """
-    Implements the standard Isotropic RBF kernel: k(x, x') = alpha^2 * exp(-0.5 * ||x - x'||^2 / rho^2).
+    r"""
+    Standard isotropic RBF kernel:
+        k(x, x') = α² * exp(-0.5 * ||x - x'||² / ρ²)
     
-    This is the special case of the Rotational Anisotropic Kernel where:
-    1. The lengthscale is the same for all dimensions (rho_x = rho_y = ...).
-    2. The rotation matrix Q is the Identity matrix.
+    This is a special case of the rotational anisotropic kernel where
+    all lengthscales are equal and Q = I.
+    
+    Args:
+        params: Dictionary with 'scale' key for output scale
     """
     has_lengthscale = True
-
-    def __init__(self, params, **kwargs):
-        super().__init__(**kwargs)
-        
-        # 1. Register Output Scale (alpha^2)
-        self.register_parameter(
-            "outputscale", 
-            torch.nn.Parameter(torch.tensor(float(params['scale'])))
-        )
-        
-        # 2. Register Lengthscale (rho): Defined as a single scalar value.
-        # GPyTorch expects a tensor, even if it's a scalar lengthscale.
-        # We enforce it to be a single parameter, shared across all dimensions.
-        self.register_parameter(
-            "lengthscale",
-            torch.nn.Parameter(torch.tensor(float(params['lengthscale'])))
-        )
-
-
-    def forward(self, x1, x2, diag=False, **params):
-        # Compute the Isotropic Distance
-
-        # GPyTorch provides a helper function to calculate the squared distance:
-        # K_dist = ||x1 - x2||^2
-        sq_dist = self.covar_dist(x1, x2, diag=diag)
-        
-        # K(delta) = alpha^2 * exp(-0.5 * sq_dist / rho^2)
-        
-        # Calculate the distance metric divided by the squared lengthscale
-        # This is the simplified isotropic quadratic form: (1 / rho^2) * ||x1 - x2||^2
-        distance_sq_scaled = sq_dist / self.lengthscale.pow(2)
-        
-        if diag:
-            # If diag is True, only return the variance (alpha^2)
-            return self.outputscale * torch.ones_like(x1.squeeze())
-        
-        # RBF Kernel: alpha^2 * exp(-0.5 * distance_sq_scaled)
-        k_matrix = self.outputscale * torch.exp(-0.5 * distance_sq_scaled)
-        
-        return k_matrix
-    
-class RotationalAnisotropicRBFKernel(Kernel):
-    """
-    Implements a RBF kernel that allows for independent lengthscales (anisotropy)
-    and a global rotation of the coordinate system (rotational anisotropy).
-    """
-    has_lengthscale = True
-
-    def __init__(self, params, ard_num_dims: int = 2, **kwargs):
-        super().__init__(**kwargs)
-        
-        # Register Hyperparameters (Trainable)
-        # scale (alpha^2): Overall amplitude of the covariance function
-        self.register_parameter(
-            "outputscale", 
-            torch.nn.Parameter(torch.tensor(float(params['scale'])))
-        )
-        # lengthscale (rho): Anisotropic lengthscales (rho_x, rho_y, ...)
-        # ard_num_dims ensures one lengthscale parameter per dimension
-        self.register_parameter(
-            "lengthscale",
-            torch.nn.Parameter(torch.ones(ard_num_dims) * float(params['lengthscale']))
-        )
-        # Register Rotation Matrix (Fixed/Configurable, Non-Trainable)
-        # Q (directions): Convert the input NumPy array to a PyTorch tensor
-        # register_buffer stores the tensor but excludes it from optimization
-        Q_np = params.get('directions')
-        if Q_np is None or Q_np.shape[0] != ard_num_dims:
-             Q_tensor = torch.eye(ard_num_dims)
-        else:
-             Q_tensor = torch.as_tensor(Q_np, dtype=torch.float32)
-
-        self.register_buffer("Q_matrix", Q_tensor)
-
-
-    def forward(self, x1, x2, diag=False, **params):
-        # Ensure inputs are 2D (N_positions x N_dims)
-        if x1.dim() == 1: x1 = x1.unsqueeze(-1)
-        if x2.dim() == 1: x2 = x2.unsqueeze(-1)
-
-        # Rotational Anisotropic Distance
-        
-        # Rotated Coordinates: x_rot = x @ Q.T
-        x1_rot = x1 @ self.Q_matrix.T
-        x2_rot = x2 @ self.Q_matrix.T
-
-        # Difference vector: D = x1_rot - x2_rot
-        # D is [N1, N2, D] after broadcasting
-        D = x1_rot.unsqueeze(1) - x2_rot.unsqueeze(0)
-        D_sq = D.pow(2)
-
-        # Weighting term W: 1 / (2 * rho^2)
-        # Use a scaling factor of 0.5 implicitly by removing it from the RBF formula,
-        # which is common in GPyTorch's underlying RBF implementation.
-        # W is [1, D] and is applied to all N1xN2 pairs.
-        W = self.lengthscale.pow(2).reciprocal() # 1 / rho^2
-        
-        # Quadratic Form: D^2 = sum_d (D_d^2 * W_d)
-        # Einsum: 'ijd, d -> ij' (Sum over d)
-        distance_sq = torch.einsum("ijd, d -> ij", D_sq, W)
-        
-        # 2. Apply the RBF Kernel Formula
-        # k(delta) = alpha^2 * exp(-0.5 * D^2)
-        
-        if diag:
-            # If diag is True, only return the diagonal (variance)
-            return self.outputscale * torch.ones_like(x1.squeeze())
-        
-        # GPyTorch's RBF formula implicitly includes the -0.5 factor: exp(-distance_sq)
-        k_matrix = self.outputscale * torch.exp(-0.5 * distance_sq)
-        
-        return k_matrix
-
-class BesselKernel(Kernel):
-    """
-    This formula is based on the reverberant field kernel K(x, x') = σ² J0(k ||x - x'||)
-    """    
-    has_lengthscale = False 
 
     def __init__(self, params: dict, **kwargs):
         super().__init__(**kwargs)
+        self.outputscale = nn.Parameter(torch.tensor(float(params['scale'])))
         
-        # k (wavenumber) is treated as a fixed or manually configured parameter
+    def forward(self, x1: torch.Tensor, x2: torch.Tensor, 
+                diag: bool = False, **params) -> torch.Tensor:
+        sq_dist = self.covar_dist(x1, x2, diag=diag)
+        dist_scaled = sq_dist / self.lengthscale.pow(2)
+
+        if diag:
+            return self.outputscale * torch.ones(x1.size(-2), device=x1.device)
+
+        return self.outputscale * torch.exp(-0.5 * dist_scaled)
+
+
+class RotationalAnisotropicRBFKernel(RBFKernel):
+    """
+    Rotationally anisotropic RBF kernel with ARD lengthscales in rotated coordinates:
+        k(x, x') = α² * exp(-0.5 * (Q(x - x'))ᵀ Λ⁻² Q(x - x'))
+    
+    where Λ = diag(ρ₁, ρ₂, …) and Q is a rotation matrix.
+    
+    Args:
+        ard_num_dims: Number of input dimensions
+        Q_matrix: Rotation matrix (defaults to identity if None)
+    """
+    
+    def __init__(self, ard_num_dims: int, Q_matrix: torch.Tensor = None, **kwargs):
+        super().__init__(ard_num_dims=ard_num_dims, **kwargs)
+        
+        if Q_matrix is None:
+            Q_matrix = torch.eye(ard_num_dims)
+        self.register_buffer("Q_matrix", Q_matrix)
+    
+    def forward(self, x1: torch.Tensor, x2: torch.Tensor, 
+                diag: bool = False, **params) -> torch.Tensor:
+        # Rotate inputs to aligned coordinate system
+        x1_rot = x1 @ self.Q_matrix.T
+        x2_rot = x2 @ self.Q_matrix.T
+        
+        # Use parent RBFKernel's forward method
+        return super().forward(x1_rot, x2_rot, diag=diag, **params)
+
+
+class BesselKernel(Kernel):
+    r"""
+    Reverberant field kernel based on the cylindrical Bessel function:
+        k(x, x') = σ² * J₀(k ||x - x'||)
+    
+    This kernel is appropriate for modeling acoustic fields in reverberant environments.
+    
+    Args:
+        params: Dictionary with keys:
+            - 'k': Wavenumber (default: 1.0)
+            - 'sigma': Output scale (default: 1.0)
+    """
+    has_lengthscale = False
+
+    def __init__(self, params: dict, **kwargs):
+        super().__init__(**kwargs)
         self.k = float(params.get('k', 1.0))
-
-        # sigma^2 (Scale Factor/Output Variance) is the trainable hyperparameter
         self.register_parameter(
-            "outputscale", 
-            torch.nn.Parameter(torch.tensor(float(params.get('sigma', 1.0)**2)))
+            "outputscale",
+            nn.Parameter(torch.tensor(float(params.get('sigma', 1.0)) ** 2))
         )
-    def forward(self, x1, x2, diag=False, **params):
-            # compute the squared euclidean distance
-            dist = torch.cdist(x1, x2, p=2)
-            
-            # compute the argument for the Helmholtz number: k * ||x - x'||
-            k_r = self.k * dist
-            
-            # 3. Apply the Bessel J0 function
-            k_bessel = spherical_bessel_j0(k_r)  # spherical bessel j0 (zero order)
-            
-            if diag:
-                # FIX: Ensure the output is a vector of size N (x1.size(-2))
-                # The variance is sigma^2 * J0(0) = sigma^2 * 1
-                num_points = x1.size(-2)
-                return self.outputscale * torch.ones(num_points, dtype=x1.dtype, device=x1.device)
-                
-            return self.outputscale * k_bessel
 
-class HierarchicalPlaneWaveKernel(Kernel):
+    def forward(self, x1: torch.Tensor, x2: torch.Tensor, 
+                diag: bool = False, **params) -> torch.Tensor:
+        if diag:
+            n = x1.size(-2)
+            return self.outputscale * torch.ones(n, device=x1.device)
+
+        dist = torch.cdist(x1, x2, p=2)
+        k_r = self.k * dist
+        return self.outputscale * bessel_j0(k_r)
+
+
+class RealPartPlaneWaveKernel(Kernel):
     """
-    Implements the full 2N x 2N covariance matrix K for a Proper Complex Gaussian Process
-    (Real/Imaginary data stacked), based on a Plane Wave Spectral expansion.
-
-    K = [ K_rr,  K_ri ]
-        [ K_ri^T, K_rr ]
-
-    Where K_rr uses cosine and K_ri uses sine, summing over basis directions.
-    The outputscale (sigma_l) is a vector, reflecting the hierarchical scaling per basis direction.
+    Kernel for the real part of complex plane wave GP.
+    
+    Computes K_rr = Σ_l 0.5 σ_l cos(k d_lᵀ(x - x'))
+    
+    Args:
+        params: Dictionary with keys:
+            - 'sigma_l_init': Initial value for direction weights (default: 1.0)
+            - 'k': Wavenumber
+        basis_directions: Tensor of shape [N_directions, spatial_dim] with unit direction vectors
     """
-    has_lengthscale = False 
+    has_lengthscale = False
 
     def __init__(self, params: dict, basis_directions: torch.Tensor, **kwargs):
         super().__init__(**kwargs)
-        
-        N_directions = basis_directions.size(0)
-        
-        # 1. Register sigma_l as a vector parameter [D] for hierarchical scaling
-        # We use a Log-Normal prior based on the Stan model (b_log), but here we just
-        # initialize the trainable parameter for the vector sigma_l.
+        N_dir = basis_directions.size(0)
         self.register_parameter(
-            "sigma_l", 
-            torch.nn.Parameter(torch.ones(N_directions) * float(params.get('sigma_l_init', 1.0)))
+            "sigma_l",
+            nn.Parameter(torch.ones(N_dir) * float(params.get('sigma_l_init', 1.0)))
         )
-        
-        # 2. Register Fixed Parameters (Buffers)
         self.k = float(params.get('k', 1.0))
         self.register_buffer("directions", basis_directions)
 
-
-    def _compute_components(self, x1, x2):
-        """Calculates the K_rr (cosine) and K_ri (sine) base components."""
-        
-        # 1. Compute the difference vector D = x1 - x2
-        # D is the vector difference [N1, N2, N_dims]
-        D = x1.unsqueeze(1) - x2.unsqueeze(0)
-        
-        # 2. Project the difference onto all basis directions
-        # Einsum: 'ijd, Ld -> ijL' (Dot product of D and each direction L)
-        # D_proj is the projected distance [N1, N2, N_directions]
-        D_proj = torch.einsum("ijd, Ld -> ijL", D, self.directions)
-        
-        # 3. Apply the wavenumber scaling
-        k_D_proj = self.k * D_proj
-        
-        # 4. Apply the directional scale factor (sigma_l / 2)
-        # sigma_l is [N_directions], reshape to [1, 1, N_directions] for broadcasting
-        W_l = self.sigma_l.unsqueeze(0).unsqueeze(0) / 2.0
-        
-        # 5. Calculate K_rr (Cosine sum) and K_ri (Sine sum)
-        
-        # K_rr (Real-Real/Imag-Imag component): Sum_L 0.5 * sigma_l_L * cos(...)
-        # The einsum below computes the element-wise multiplication and the sum over L (last dim)
-        K_rr = torch.sum(W_l * torch.cos(k_D_proj), dim=-1) # Result [N1, N2]
-        
-        # K_ri (Real-Imag component): Sum_L 0.5 * sigma_l_L * sin(...)
-        K_ri = torch.sum(W_l * torch.sin(k_D_proj), dim=-1) # Result [N1, N2]
-        
-        return K_rr, K_ri
-
-
-    def forward(self, x1, x2, diag=False, **params):
-        
+    def forward(self, x1: torch.Tensor, x2: torch.Tensor, 
+                diag: bool = False, **params) -> torch.Tensor:
         if diag:
-            # If diag is True, we only need the diagonal of the full 2N x 2N K matrix.
-            # K_diag = [ K_rr(diag), K_ii(diag) ] = [ K_rr(diag), K_rr(diag) ]
-            
-            # K_rr(diag) = sum_L (0.5 * sigma_l_L * cos(0)) = sum_L (0.5 * sigma_l_L)
-            N_meas = x1.size(0)
-            K_rr_diag = (self.sigma_l.sum() / 2.0) * torch.ones(N_meas, device=x1.device)
-            
-            # The full 2N x 1 diagonal vector is [K_rr_diag, K_rr_diag]
-            return torch.cat([K_rr_diag, K_rr_diag])
+            n = x1.size(0)
+            diag_val = (self.sigma_l.sum() / 2.0)
+            return diag_val * torch.ones(n, device=x1.device)
 
-        # Ensure that x1 and x2 are the same size for the block matrix construction
-        if x1.size(0) != x2.size(0):
-            # If cross-covariances K(x_test, x_train) are requested, we just return 
-            # the four component matrices instead of the full block matrix, 
-            # which GPyTorch will handle correctly in the Likelihood.
-            K_rr, K_ri = self._compute_components(x1, x2)
-            
-            # Return the four component matrices as a tuple (standard for structured kernels)
-            return K_rr, K_ri, K_ri.transpose(-1, -2), K_rr 
-        
-        # If computing the full N x N matrix K(X, X) where X = Xr + jXi is stacked,
-        # we compute the 2N x 2N block matrix K.
-        K_rr, K_ri = self._compute_components(x1, x2)
-        
-        # K = append_row(append_col(K_rr, K_ri), append_col(K_ri.T, K_rr))
-        # K is [2*N, 2*N]
-        K_top = torch.cat([K_rr, K_ri], dim=1)
-        K_bottom = torch.cat([K_ri.transpose(-1, -2), K_rr], dim=1)
-        
-        K = torch.cat([K_top, K_bottom], dim=0)
-        
-        return K        
-        
-class RBFxPeriodicKernel(Kernel):
-    """k(x, x') = k_RBF(x, x') * k_Periodic(x, x')"""
-    def __init__(self, period: float, lengthscale: float, outputscale: float, **kwargs):
-        super().__init__(**kwargs)
-        # Using standard GPyTorch kernels and composition
-        self.base_kernel = ScaleKernel(
-            RBFKernel(lengthscale=lengthscale) * PeriodicKernel(period_length=period)
-        )
-        self.outputscale = outputscale
+        # Compute K_rr = Σ_l 0.5 sigma_l cos(k d_lᵀ(x - x'))
+        D = x1.unsqueeze(1) - x2.unsqueeze(0)  # [n1, n2, d]
+        D_proj = torch.einsum("ijd, Ld -> ijL", D, self.directions)  # [n1, n2, L]
+        kD = self.k * D_proj
+        W = self.sigma_l.unsqueeze(0).unsqueeze(0) / 2.0  # [1, 1, L]
+        K_rr = torch.sum(W * torch.cos(kD), dim=-1)  # [n1, n2]
+        return K_rr
+
+
+class ImagPartPlaneWaveKernel(Kernel):
+    """
+    Kernel for the imaginary part of complex plane wave GP.
     
-    def forward(self, x1, x2, diag=False, **params):
-        return self.outputscale * self.base_kernel(x1, x2, diag=diag)
+    Computes K_ii = K_rr (same covariance structure for real and imaginary parts)
+    
+    Args:
+        params: Dictionary with keys:
+            - 'sigma_l_init': Initial value for direction weights (default: 1.0)
+            - 'k': Wavenumber
+        basis_directions: Tensor of shape [N_directions, spatial_dim] with unit direction vectors
+    """
+    has_lengthscale = False
+
+    def __init__(self, params: dict, basis_directions: torch.Tensor, **kwargs):
+        super().__init__(**kwargs)
+        N_dir = basis_directions.size(0)
+        self.register_parameter(
+            "sigma_l",
+            nn.Parameter(torch.ones(N_dir) * float(params.get('sigma_l_init', 1.0)))
+        )
+        self.k = float(params.get('k', 1.0))
+        self.register_buffer("directions", basis_directions)
+
+    def forward(self, x1: torch.Tensor, x2: torch.Tensor, 
+                diag: bool = False, **params) -> torch.Tensor:
+        if diag:
+            n = x1.size(0)
+            diag_val = (self.sigma_l.sum() / 2.0)
+            return diag_val * torch.ones(n, device=x1.device)
+
+        # Compute K_ii = K_rr (same structure)
+        D = x1.unsqueeze(1) - x2.unsqueeze(0)  # [n1, n2, d]
+        D_proj = torch.einsum("ijd, Ld -> ijL", D, self.directions)  # [n1, n2, L]
+        kD = self.k * D_proj
+        W = self.sigma_l.unsqueeze(0).unsqueeze(0) / 2.0  # [1, 1, L]
+        K_ii = torch.sum(W * torch.cos(kD), dim=-1)  # [n1, n2]
+        return K_ii
+
+
+class RBFxPeriodicKernel(Kernel):
+    r"""
+    Product kernel combining RBF and periodic kernels:
+        k(x, x') = α² * k_RBF(x, x') * k_Periodic(x, x')
+    
+    This kernel is useful for modeling spatially smooth periodic patterns.
+    
+    Args:
+        period: Period length for the periodic kernel
+        lengthscale: Lengthscale for the RBF kernel
+        outputscale: Overall output scale (default: 1.0)
+    """
+    has_lengthscale = True
+
+    def __init__(self, period: float, lengthscale: float, 
+                 outputscale: float = 1.0, **kwargs):
+        super().__init__(**kwargs)
+        
+        # Create base kernels
+        self.rbf_kernel = RBFKernel()
+        self.periodic_kernel = PeriodicKernel()
+        
+        # Set initial values
+        self.rbf_kernel.lengthscale = lengthscale
+        self.periodic_kernel.period_length = period
+        
+        # Output scale as parameter
+        self.raw_outputscale = nn.Parameter(torch.tensor(float(outputscale)))
+
+    @property
+    def outputscale(self) -> torch.Tensor:
+        return self.raw_outputscale
+
+    @outputscale.setter
+    def outputscale(self, value: float):
+        self.raw_outputscale.data = torch.tensor(float(value))
+
+    def forward(self, x1: torch.Tensor, x2: torch.Tensor, 
+                diag: bool = False, **params) -> torch.Tensor:
+        # Compute product of kernels
+        rbf_covar = self.rbf_kernel(x1, x2, diag=diag)
+        periodic_covar = self.periodic_kernel(x1, x2, diag=diag)
+        
+        return self.outputscale * rbf_covar * periodic_covar
+
+
+class ExactGPModel(gpytorch.models.ExactGP):
+    """
+    Standard Exact GP model with zero mean and custom kernel.
+    
+    Args:
+        train_x: Training input locations [n, d]
+        train_y: Training observations [n]
+        likelihood: Gaussian likelihood
+        kernel: Covariance kernel
+    """
+    
+    def __init__(self, train_x: torch.Tensor, train_y: torch.Tensor, 
+                 likelihood: gpytorch.likelihoods.Likelihood, kernel: Kernel):
+        super().__init__(train_x, train_y, likelihood)
+        self.mean_module = gpytorch.means.ZeroMean()
+        self.covar_module = kernel
+
+    def forward(self, x: torch.Tensor) -> gpytorch.distributions.MultivariateNormal:
+        mean_x = self.mean_module(x)
+        covar_x = self.covar_module(x, x)
+        return gpytorch.distributions.MultivariateNormal(mean_x, covar_x)
+
+
+def plot_gp_posterior(
+    kernel: Kernel,
+    kernel_name: str,
+    meas_pts: Union[torch.Tensor, np.ndarray],
+    meas_values: Union[torch.Tensor, np.ndarray],
+    test_pts: Union[torch.Tensor, np.ndarray],
+    xx: Union[torch.Tensor, np.ndarray],
+    yy: Union[torch.Tensor, np.ndarray]
+) -> None:
+    """
+    Compute and plot GP posterior mean and standard deviation for real-valued fields.
+    
+    Args:
+        kernel: GPyTorch kernel
+        kernel_name: Name for plot titles
+        meas_pts: Measurement locations [n_meas, spatial_dim]
+        meas_values: Measured values [n_meas] (real-valued)
+        test_pts: Test/prediction locations [n_test, spatial_dim]
+        xx: X coordinates for 2D grid (for plotting)
+        yy: Y coordinates for 2D grid (for plotting)
+    """
+    print(f"--- GP Posterior for {kernel_name} ---")
+    
+    # Convert to tensors
+    meas_pts = torch.as_tensor(meas_pts, dtype=torch.float32)
+    meas_values = torch.as_tensor(meas_values, dtype=torch.float32)
+    test_pts = torch.as_tensor(test_pts, dtype=torch.float32)
+    xx = torch.as_tensor(xx, dtype=torch.float32)
+    yy = torch.as_tensor(yy, dtype=torch.float32)
+    
+    # Create model
+    likelihood = gpytorch.likelihoods.GaussianLikelihood()
+    model = ExactGPModel(meas_pts, meas_values, likelihood, kernel)
+    
+    model.eval()
+    likelihood.eval()
+
+    with torch.no_grad(), gpytorch.settings.fast_pred_var():
+        observed_pred = likelihood(model(test_pts))
+        mean = observed_pred.mean
+        lower, upper = observed_pred.confidence_region()
+
+    stddev = 0.5 * (upper - lower)
+
+    # Plot posterior mean
+    plot_2d_field(xx, yy, mean.reshape(xx.shape),
+                  f"GP Posterior Mean ({kernel_name})")
+    
+    # Plot uncertainty
+    plot_2d_field(xx, yy, stddev.reshape(xx.shape),
+                  f"GP Posterior Stddev ({kernel_name})",
+                  cmap="bone")
+
+
+def plot_complex_gp_posterior(
+    kernel_real: Kernel,
+    kernel_imag: Kernel,
+    kernel_name: str,
+    meas_pts: Union[torch.Tensor, np.ndarray],
+    meas_values_complex: np.ndarray,
+    test_pts: Union[torch.Tensor, np.ndarray],
+    xx: Union[torch.Tensor, np.ndarray],
+    yy: Union[torch.Tensor, np.ndarray]
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """
+    Compute and plot GP posterior for complex-valued fields using separate real/imag GPs.
+    
+    The complex pressure field is predicted by treating real and imaginary parts as
+    independent GPs with their respective kernels. Only the real part is plotted.
+    
+    Args:
+        kernel_real: Kernel for real part
+        kernel_imag: Kernel for imaginary part
+        kernel_name: Name for plot titles
+        meas_pts: Measurement locations [n_meas, spatial_dim]
+        meas_values_complex: Complex-valued measurements [n_meas]
+        test_pts: Test/prediction locations [n_test, spatial_dim]
+        xx: X coordinates for 2D grid (for plotting)
+        yy: Y coordinates for 2D grid (for plotting)
+    
+    Returns:
+        mean_complex: Complex posterior mean at test points [n_test]
+        stddev_complex: Complex posterior standard deviation at test points [n_test]
+    """
+    print(f"--- Complex GP Posterior for {kernel_name} ---")
+    
+    # Convert to tensors
+    meas_pts = torch.as_tensor(meas_pts, dtype=torch.float32)
+    test_pts = torch.as_tensor(test_pts, dtype=torch.float32)
+    xx = torch.as_tensor(xx, dtype=torch.float32)
+    yy = torch.as_tensor(yy, dtype=torch.float32)
+    
+    # Split complex measurements
+    meas_real = torch.tensor(meas_values_complex.real, dtype=torch.float32)
+    meas_imag = torch.tensor(meas_values_complex.imag, dtype=torch.float32)
+    
+    # Create two separate GPs
+    likelihood_real = gpytorch.likelihoods.GaussianLikelihood()
+    likelihood_imag = gpytorch.likelihoods.GaussianLikelihood()
+    
+    model_real = ExactGPModel(meas_pts, meas_real, likelihood_real, kernel_real)
+    model_imag = ExactGPModel(meas_pts, meas_imag, likelihood_imag, kernel_imag)
+    
+    model_real.eval()
+    model_imag.eval()
+    likelihood_real.eval()
+    likelihood_imag.eval()
+    
+    # Predict real part
+    with torch.no_grad(), gpytorch.settings.fast_pred_var():
+        pred_real = likelihood_real(model_real(test_pts))
+        mean_real = pred_real.mean
+        lower_real, upper_real = pred_real.confidence_region()
+    
+    # Predict imaginary part
+    with torch.no_grad(), gpytorch.settings.fast_pred_var():
+        pred_imag = likelihood_imag(model_imag(test_pts))
+        mean_imag = pred_imag.mean
+        lower_imag, upper_imag = pred_imag.confidence_region()
+    
+    # Combine into complex values
+    mean_complex = mean_real + 1j * mean_imag
+    stddev_real = 0.5 * (upper_real - lower_real)
+    stddev_imag = 0.5 * (upper_imag - lower_imag)
+    
+    # Plot real part only
+    plot_2d_field(xx, yy, mean_real.reshape(xx.shape),
+                  f"GP Posterior Mean - Real ({kernel_name})")
+    plot_2d_field(xx, yy, stddev_real.reshape(xx.shape),
+                  f"GP Posterior Stddev - Real ({kernel_name})",
+                  cmap="bone")
+    
+    return mean_complex, torch.complex(stddev_real, stddev_imag)
