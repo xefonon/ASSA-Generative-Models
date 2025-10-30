@@ -6,7 +6,7 @@ import gpytorch
 import numpy as np
 from typing import Union, Tuple
 from utils import plot_2d_field
-
+import matplotlib.pyplot as plt
 
 class IsotropicRBFKernel(Kernel):
     r"""
@@ -254,7 +254,8 @@ def plot_gp_posterior(
     meas_values: Union[torch.Tensor, np.ndarray],
     test_pts: Union[torch.Tensor, np.ndarray],
     xx: Union[torch.Tensor, np.ndarray],
-    yy: Union[torch.Tensor, np.ndarray]
+    yy: Union[torch.Tensor, np.ndarray],
+    axes: plt.Axes = None
 ) -> None:
     """
     Compute and plot GP posterior mean and standard deviation for real-valued fields.
@@ -267,9 +268,7 @@ def plot_gp_posterior(
         test_pts: Test/prediction locations [n_test, spatial_dim]
         xx: X coordinates for 2D grid (for plotting)
         yy: Y coordinates for 2D grid (for plotting)
-    """
-    print(f"--- GP Posterior for {kernel_name} ---")
-    
+    """    
     # Convert to tensors
     meas_pts = torch.as_tensor(meas_pts, dtype=torch.float32)
     meas_values = torch.as_tensor(meas_values, dtype=torch.float32)
@@ -290,15 +289,16 @@ def plot_gp_posterior(
         lower, upper = observed_pred.confidence_region()
 
     stddev = 0.5 * (upper - lower)
-
+    if axes is not None:
+        ax1, ax2 = axes
     # Plot posterior mean
     plot_2d_field(xx, yy, mean.reshape(xx.shape),
-                  f"GP Posterior Mean ({kernel_name})")
+                  f"GP Posterior Mean ({kernel_name})", ax1)
     
     # Plot uncertainty
     plot_2d_field(xx, yy, stddev.reshape(xx.shape),
                   f"GP Posterior Stddev ({kernel_name})",
-                  cmap="bone")
+                  cmap="bone", ax=ax2)
 
 
 def plot_complex_gp_posterior(
@@ -309,7 +309,8 @@ def plot_complex_gp_posterior(
     meas_values_complex: np.ndarray,
     test_pts: Union[torch.Tensor, np.ndarray],
     xx: Union[torch.Tensor, np.ndarray],
-    yy: Union[torch.Tensor, np.ndarray]
+    yy: Union[torch.Tensor, np.ndarray],
+    axes: plt.Axes = None
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """
     Compute and plot GP posterior for complex-valued fields using separate real/imag GPs.
@@ -330,9 +331,7 @@ def plot_complex_gp_posterior(
     Returns:
         mean_complex: Complex posterior mean at test points [n_test]
         stddev_complex: Complex posterior standard deviation at test points [n_test]
-    """
-    print(f"--- Complex GP Posterior for {kernel_name} ---")
-    
+    """    
     # Convert to tensors
     meas_pts = torch.as_tensor(meas_pts, dtype=torch.float32)
     test_pts = torch.as_tensor(test_pts, dtype=torch.float32)
@@ -371,12 +370,13 @@ def plot_complex_gp_posterior(
     mean_complex = mean_real + 1j * mean_imag
     stddev_real = 0.5 * (upper_real - lower_real)
     stddev_imag = 0.5 * (upper_imag - lower_imag)
-    
+    if axes is not None:
+        ax1, ax2 = axes
     # Plot real part only
     plot_2d_field(xx, yy, mean_real.reshape(xx.shape),
-                  f"GP Posterior Mean - Real ({kernel_name})")
+                  f"GP Posterior Mean - Real ({kernel_name})", ax1)
     plot_2d_field(xx, yy, stddev_real.reshape(xx.shape),
                   f"GP Posterior Stddev - Real ({kernel_name})",
-                  cmap="bone")
+                  cmap="bone", ax=ax2)
     
     return mean_complex, torch.complex(stddev_real, stddev_imag)

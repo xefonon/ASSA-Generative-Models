@@ -287,10 +287,6 @@ print(f"Inferred DoA StdDev: {sigma_theta.item():.3f} rad")
 # plt.show()
 ```
 
-:::
-
-::::
-
 -----
 
 ## Summary & Key Takeaways

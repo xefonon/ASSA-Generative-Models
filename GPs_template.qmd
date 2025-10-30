@@ -1,0 +1,918 @@
+---
+title: Supervised learning methods - Generative models
+subtitle: Gaussian processes in acoustics - GPyTorch
+format: clean-revealjs
+author:
+  - name: Xenofon Karakonstantis
+    orcid: 0000-0001-6810-2028
+    email: xekr@demant.com
+    affiliations: Senior DSP & ML Engineer
+date: 30/10/2025
+jupyter: python3
+---
+
+## Overview
+
+1. From multivariate Gaussians to Gaussian processes
+2. **The Problem:** 2D Sound Field Reconstruction [2D Field Reconstruction]{.button}
+3. **The Tool:** From Multivariate Gaussians to Gaussian Processes [Gaussian Processes]{.button}
+4. **The "Physics":** Kernels for Acoustics [Kernels]{.button}
+5. **Live Demo (Code):** [Demo]{.button}
+    - Sampling 2D Priors
+    - Inference & Posterior Prediction
+    - Hyperparameter Optimization (Marginal Likelihood)
+
+## Part 1 — Regression {#sec-regression}
+
+### The Basic Model
+
+- Consider models of the inputs $\mathbf{x} \in \mathbb{R}^D$ for continuous response variables $y \in \mathbb{R}$ of the form
+
+$$
+y=f(\mathbf{x})+\epsilon, \quad \epsilon \sim \mathcal{N} \left(\epsilon \mid 0, \sigma^2\right)
+$$
+
+### Linear Parametric Function
+
+- In a typical regression problem, we assume $f$ to be a linear parametric function of the inputs $\mathbf{x}$
+
+$$
+f(\mathbf{x})=\mathbf{w}^{\top} \mathbf{x}
+$$
+
+- $\mathbf{w}$ is a $D$-dimensional vector of parameters (one weight per input dimension)
+- [Likelihood]{.fg style="--col: #e64173"} for a dataset $\mathcal{D}=\left\{\mathbf{x}_n, y_n\right\}_{n=1}^N$ is:
+
+$$
+p(\mathbf{y} \mid \mathbf{w}, \mathbf{X})=\prod_{n=1}^N \mathcal{N}\left(y_n \mid \mathbf{w}^{\top} \mathbf{x}_n, \sigma^2\right)
+$$
+
+## Bayesian regression {#sec-bayesian}
+
+### Prior and MAP Estimation
+
+- Prior on $\mathbf{w}: p(\mathbf{w})=\mathcal{N}(\mathbf{w} \mid \mathbf{0}, \lambda \mathbf{l})$
+
+$$
+\hat{\mathbf{w}}_{\mathrm{MAP}}=\arg \max _{\mathbf{w}}\left(\sum_{n=1}^N \log p\left(y_n \mid \mathbf{w}, \mathbf{x}_n\right)+\log p(\mathbf{w})\right)
+$$
+
+### Key Points
+
+- [MAP estimation]{.alert} gives us regularized point estimates
+- Term $\log p(\mathbf{w})$ acts as a [penalty term]{.fg style="--col: #e64173"}
+- Point prediction given by:
+
+$$
+\hat{y}_*=\left(\hat{\mathbf{w}}_{\text {MAP }}\right)^{\top} \mathbf{x}_*
+$$
+
+## Full Bayesian Approach {#sec-full-bayesian}
+
+### The Bayesian Way
+
+- Treat $\mathbf{w}$ as a latent variable and do inference:
+
+$$
+p(\mathbf{w} \mid \mathbf{y}, \mathbf{X})=\frac{p(\mathbf{y} \mid \mathbf{w}, \mathbf{X}) p(\mathbf{w})}{p(\mathbf{y} \mid \mathbf{X})}
+$$
+
+### Predictions
+
+- [Full posterior]{.alert} distribution instead of point estimate!
+- Prediction by averaging over $\mathbf{w}$:
+
+$$
+p\left(y_* \mid \mathbf{x}_*, \mathbf{y}, \mathbf{X}\right)=\int p\left(y_* \mid \mathbf{w}, \mathbf{x}_*\right) p(\mathbf{w} \mid \mathbf{y}, \mathbf{X}) d \mathbf{w}
+$$
+
+## What is a Gaussian Process? {#sec-gp}
+
+### Definition
+
+A [Bayesian, non-parametric approach]{.alert} that defines a distribution directly over functions $f(\mathbf{x})$.
+
+- **The Big Idea:** Generalizes Multivariate Gaussian (MVN) to [infinite-dimensional functions]{.fg style="--col: #e64173"}
+- Any finite collection follows a **Joint Gaussian Distribution**
+
+    $$
+    \mathbf{f} \sim \mathcal{N}(\boldsymbol\mu, \mathbf{K})
+    $$
+
+* **Fully Specified by Two Functions:**
+    1.  **[Mean Function]{.fg style="--col: #e64173"} $\mu(\mathbf{x})$:** The prior expectation $\mathbb{E}[f(\mathbf{x})]$. 
+        - Usually $\mu(\mathbf{x})=0$.
+    2.  **[Covariance Function]{.fg style="--col: #e64173"} $k(\mathbf{x}, \mathbf{x}')$ (Kernel):** Defines the prior correlation between function values at any two points.
+
+---
+
+### Connection to Bayesian Linear Models
+
+If $f(\mathbf{x}) = \mathbf{w}^\top \boldsymbol{\phi}(\mathbf{x})$ and $\mathbf{w} \sim \mathcal{N}(0, \Sigma_w)$,
+
+then the induced prior over functions is
+
+$$
+k(\mathbf{x}, \mathbf{x}') = 
+\boldsymbol{\phi}(\mathbf{x})^\top \Sigma_w \boldsymbol{\phi}(\mathbf{x}')
+$$
+
+→ Infinite-dimensional features ⇒ Gaussian Process.
+
+---
+
+## The Kernel function
+
+The kernel $k(\mathbf{x}, \mathbf{x}')$ determines the spatial properties and must be [positive definite]{.alert}
+
+### Example: RBF Kernel
+
+The **Squared Exponential (RBF)** kernel:
+
+$$
+k_{\text{RBF}}(\mathbf{x}, \mathbf{x}') = 
+\sigma_f^2 \exp\!\left(-\frac{\|\mathbf{x}-\mathbf{x}'\|^2}{2\ell^2}\right)
+$$
+
+- $\ell$: length-scale — controls smoothness  
+- $\sigma_f^2$: signal variance — amplitude scale  
+
+---
+
+### Positive Definiteness
+
+A valid kernel must satisfy:
+
+$$
+\sum_{i,j} c_i c_j k(\mathbf{x}_i, \mathbf{x}_j) \ge 0,
+\quad \forall c_i \in \mathbb{R}
+$$
+
+This ensures $\mathbf{K}$ is positive semidefinite (covariance matrix).
+
+
+---
+
+## Example {.scrollable}
+
+### Illustration: Prior Samples
+
+Before seeing data, GP prior encodes our belief about plausible functions.
+
+```{python}
+#| echo: true
+import torch, numpy as np
+import matplotlib.pyplot as plt
+import gpytorch
+# Input points
+X = torch.linspace(-5, 5, 200).unsqueeze(-1)
+# RBF kernel
+kernel = gpytorch.kernels.ScaleKernel(gpytorch.kernels.RBFKernel())
+K = kernel(X, X).evaluate() + 1e-5 * torch.eye(X.size(0))
+# Draw 3 prior samples
+f_prior = gpytorch.distributions.MultivariateNormal(torch.zeros(X.size(0)), K).sample(torch.Size([3]))
+# plot
+plt.figure(figsize=(7,4))
+plt.plot(X.numpy(), f_prior.t().numpy())
+plt.title("Samples from GP Prior (RBF Kernel)")
+plt.xlabel("x"); plt.ylabel("f(x)")
+plt.show()
+```
+
+---
+
+## Part 6 — Example 1: 1D GP Regression
+
+### Synthetic Data
+
+```{python}
+#| echo: true
+import torch, gpytorch, matplotlib.pyplot as plt
+torch.manual_seed(0)
+
+# Training data
+X_train = torch.linspace(-3, 3, 25)
+y_train = torch.sin(X_train * 2) + 0.3 * torch.randn(X_train.size())
+
+# GP model setup
+class ExactGPModel(gpytorch.models.ExactGP):
+    def __init__(self, train_x, train_y, likelihood):
+        super().__init__(train_x, train_y, likelihood)
+        self.mean_module = gpytorch.means.ZeroMean()
+        self.covar_module = gpytorch.kernels.ScaleKernel(
+            gpytorch.kernels.RBFKernel()
+        )
+    def forward(self, x):
+        mean_x = self.mean_module(x)
+        covar_x = self.covar_module(x)
+        return gpytorch.distributions.MultivariateNormal(mean_x, covar_x)
+
+likelihood = gpytorch.likelihoods.GaussianLikelihood()
+model = ExactGPModel(X_train, y_train, likelihood)
+
+model.train(); likelihood.train()
+optimizer = torch.optim.Adam(model.parameters(), lr=0.1)
+mll = gpytorch.mlls.ExactMarginalLogLikelihood(likelihood, model)
+
+for i in range(200):
+    optimizer.zero_grad()
+    output = model(X_train)
+    loss = -mll(output, y_train)
+    loss.backward()
+    optimizer.step()
+```
+
+---
+
+## Posterior Visualisation {.scrollable}
+
+```{python}
+
+#| echo: true
+model.eval()
+likelihood.eval()
+
+X_test = torch.linspace(-4, 4, 200)
+
+with torch.no_grad(), gpytorch.settings.fast_pred_var():
+    pred = likelihood(model(X_test))
+    mean = pred.mean
+    lower, upper = pred.confidence_region()
+
+plt.figure(figsize=(7,4))
+plt.plot(X_train.numpy(), y_train.numpy(), 'k*', label='Training data')
+plt.plot(X_test.numpy(), mean.numpy(), 'b', label='Posterior mean')
+plt.fill_between(X_test.numpy(), lower.numpy(), upper.numpy(), alpha=0.3, label='95% CI')
+plt.title("1D GP Regression — RBF Kernel")
+plt.xlabel("x")
+plt.ylabel("y")
+plt.legend()
+plt.show()
+```
+
+--- 
+
+## Part 5 — GP Regression Inference and Prediction {#sec-gp-regression}
+
+### Regression with a GP Prior
+
+We place a GP prior on $f(\mathbf{x})$:
+
+$$
+f(\mathbf{x}) \sim \mathcal{GP}(0, k(\mathbf{x},\mathbf{x}'))
+$$
+
+and assume Gaussian noise $\epsilon \sim \mathcal{N}(0,\sigma_n^2)$.
+
+Observed targets
+$$
+y_i = f(\mathbf{x}_i) + \epsilon_i
+$$
+
+Then
+$$
+\mathbf{y} \sim \mathcal{N}(0,\mathbf{K}_{XX}+\sigma_n^2\mathbf{I})
+$$
+
+---
+
+### Joint Distribution of Training and Test Points
+
+For training $\mathbf{X}$ and test $\mathbf{X}_*$:
+
+$$
+\begin{bmatrix}
+\mathbf{y}\\
+\mathbf{f}_*
+\end{bmatrix}
+\sim
+\mathcal{N}\!\left(
+0,
+\begin{bmatrix}
+\mathbf{K}_{\mathbf{XX}}+\sigma_n^2\mathbf{I} & \mathbf{K}_{\mathbf{X} \mathbf{X}_*}\\
+\mathbf{K}_{\mathbf{X}_* \mathbf{X}} & \mathbf{K}_{\mathbf{X}_* \mathbf{X}_*}
+\end{bmatrix}
+\right)
+$$
+
+---
+
+### Posterior Predictive Distribution
+
+Conditioning on data:
+
+$$
+p(\mathbf{f}_*|\mathbf{y},\mathbf{X},\mathbf{X}_*)
+= \mathcal{N}(\boldsymbol{\mu}_*, \boldsymbol{\Sigma}_*)
+$$
+
+with
+$$
+\boldsymbol{\mu}_* = 
+\mathbf{K}_{\mathbf{X}_* \mathbf{X}}(\mathbf{K}_{XX}+\sigma_n^2\mathbf{I})^{-1}\mathbf{y}
+$$
+
+$$
+\boldsymbol{\Sigma}_* =
+\mathbf{K}_{\mathbf{X}_* \mathbf{X}_*}
+- \mathbf{K}_{\mathbf{X}_* \mathbf{X}}(\mathbf{K}_{\mathbf{XX}}+\sigma_n^2\mathbf{I})^{-1}\mathbf{K}_{\mathbf{X} \mathbf{X}_*}
+$$
+
+---
+
+## Kernels for Acoustics {#sec-kernels}
+
+### Common Kernels
+
+<div style="font-size: 0.6em">
+
+| Kernel Name | Acoustic Relevance | Formula |
+| :--- | :--- | :--- |
+| **Isotropic RBF (Squared Exponential)** | Assumes infinite smoothness; isotropic energy. | $k_{SE}(\mathbf{x},\mathbf{x}') = \sigma_f^2 \exp\left(-\frac{\|\mathbf{x}-\mathbf{x}'\|^2}{2\ell^2}\right)$ |
+| **Anisotropic RBF (ARD)** | Allows different **lengthscales ($\ell_d$)** for each spatial dimension. | $k_{Aniso}(\mathbf{x},\mathbf{x}') \propto \exp\left( -\sum_{d} \frac{(x_d - x_d')^2}{2\ell_d^2} \right)$ |
+| **Periodic** | Explicitly models repeating patterns, i.e., standing waves or room modes. | $k_{PER}(\mathbf{x},\mathbf{x}') \propto \exp\left( -\frac{2\sin^2(\frac{\pi}{p} \|\mathbf{x}-\mathbf{x}'\|)}{\ell^2} \right)$ |
+| **Bessel Kernel** | **Physics-Informed Prior.** Derived solving the Helmholtz equation | $k_{Bessel}(\mathbf{x},\mathbf{x}') \propto J_0(\kappa \|\mathbf{x}-\mathbf{x}'\|)$ |
+
+</div>
+
+### Key Properties
+
+- [Composition]{.alert}: Kernels can be **added** or **multiplied**
+- Each kernel encodes different [prior beliefs]{.fg style="--col: #e64173"} about the sound field
+
+## Live Demo {#sec-demo}
+
+### Code Setup
+
+```{python}
+#| echo: true
+from utils import create_2d_grid, plot_2d_field, adjustSNR, plane_wave_field
+import math, torch, numpy as np
+import matplotlib.pyplot as plt
+
+# Spatial grid
+test_pts, xx, yy = create_2d_grid(n_pts_per_dim=50)
+n_pts = test_pts.shape[0]
+
+# Acoustic parameters
+freq = 125  # Hz
+c = 343.0   # m/s
+omega = 2 * math.pi * freq
+k = omega / c  # Wavenumber
+
+# Single plane wave
+k_vec = k * np.array([1.0, 0.0])
+pf_single = plane_wave_field(test_pts.numpy(), k_vec, omega)
+
+# Superposition of 4 plane waves
+k_vecs = k * np.array([[1,0],[0,1],[-1,0],[0,-1]])
+amplitudes = np.array([1.0, 0.8, 0.6, 0.4])
+pf_super = sum(amplitudes[i] * plane_wave_field(test_pts.numpy(), k_vecs[i], omega)
+               for i in range(len(amplitudes)))
+
+# Add noise
+snr_db = 20
+pf_single = adjustSNR(pf_single, snr_db, td=False)
+pf_super = adjustSNR(pf_super, snr_db, td=False)
+```
+
+## Visualise Sound Fields
+
+```{python}
+#| echo: false
+#| fig-cap: "Acoustic fields at 125 Hz"
+fig, axs = plt.subplots(1, 2, figsize=(12, 4))
+plot_2d_field(xx, yy, pf_single.real, "Single Plane Wave", axs[0])
+plot_2d_field(xx, yy, pf_super.real, "Superposition of 4 Plane Waves", axs[1])
+plt.tight_layout()
+plt.show()
+```
+
+## Define Kernels
+
+```{python}
+#| echo: true
+from kernel_fncs import (
+    IsotropicRBFKernel,
+    RotationalAnisotropicRBFKernel,
+    BesselKernel,
+    RealPartPlaneWaveKernel,
+    ImagPartPlaneWaveKernel
+)
+from gpytorch.kernels import ScaleKernel
+import gpytorch
+
+# Isotropic RBF
+kernel_iso = IsotropicRBFKernel(params={'scale': 1.0})
+
+# Anisotropic RBF (different lengthscales in x and y)
+kernel_aniso = ScaleKernel(
+    RotationalAnisotropicRBFKernel(ard_num_dims=2, Q_matrix=None)
+)
+kernel_aniso.outputscale = 1.0
+kernel_aniso.base_kernel.lengthscale = torch.tensor([1.0, 3.0])
+
+# Bessel kernel (wave equation solution)
+kernel_bessel = BesselKernel(params={'sigma': 1.0, 'k': k})
+
+# Plane wave kernel
+n_basis = 8
+angles = np.linspace(0, 2*np.pi, n_basis, endpoint=False)
+directions = torch.tensor(np.column_stack([np.cos(angles), np.sin(angles)]), 
+                         dtype=torch.float32)
+params_pw = {'sigma_l_init': 1.0, 'k': k}
+kernel_pw_real = RealPartPlaneWaveKernel(params_pw, directions)
+kernel_pw_imag = ImagPartPlaneWaveKernel(params_pw, directions)
+```
+
+## Sample from Kernel Priors
+
+```{python}
+#| echo: true
+# Sample from isotropic RBF prior
+with torch.no_grad():
+    K_iso = kernel_iso(test_pts, test_pts) + 1e-4 * torch.eye(n_pts)
+    
+prior_sample_iso = gpytorch.distributions.MultivariateNormal(
+    torch.zeros(n_pts), K_iso
+).sample()
+
+# Sample from anisotropic RBF prior
+with torch.no_grad():
+    K_aniso = kernel_aniso(test_pts).evaluate() + 1e-4 * torch.eye(n_pts)
+    
+prior_sample_aniso = gpytorch.distributions.MultivariateNormal(
+    torch.zeros(n_pts), K_aniso
+).sample()
+
+# Sample from Bessel prior
+with torch.no_grad():
+    K_bessel = kernel_bessel(test_pts, test_pts) + 1e-2 * torch.eye(n_pts)
+    
+prior_sample_bessel = gpytorch.distributions.MultivariateNormal(
+    torch.zeros(n_pts), K_bessel
+).sample()
+```
+
+## Visualise those Priors over the Sound Fields
+
+```{python}
+#| echo: false
+#| fig-cap: "Samples from different kernel priors"
+fig, axs = plt.subplots(1, 3, figsize=(15, 4))
+plot_2d_field(xx, yy, prior_sample_iso.reshape(xx.shape),
+              "Isotropic RBF (ℓ=1)", axs[0])
+plot_2d_field(xx, yy, prior_sample_aniso.reshape(xx.shape),
+              "Anisotropic RBF (ℓₓ=1, ℓᵧ=3)", axs[1])
+plot_2d_field(xx, yy, prior_sample_bessel.reshape(xx.shape),
+              "Bessel J₀", axs[2])
+plt.tight_layout()
+plt.show()
+```
+
+**Observation:** Each kernel imposes different spatial structure!
+
+## Plane Wave Kernel Prior
+
+Complex-valued GP with spectral expansion:
+$K_{rr} = \sum_l \frac{\sigma_l}{2} \cos(k \mathbf{d}_l^T(\mathbf{x} - \mathbf{x}'))$
+$K_{ii} = 
+
+```{python}
+#| echo: true
+# Sample from plane wave kernel
+with torch.no_grad():
+    K_pw_r = kernel_pw_real(test_pts, test_pts).evaluate() + 1e-3 * torch.eye(n_pts)
+    K_pw_i = kernel_pw_imag(test_pts, test_pts).evaluate() + 1e-3 * torch.eye(n_pts)
+
+K_pw_block = torch.block_diag(K_pw_r, K_pw_i)
+prior_sample_pw = gpytorch.distributions.MultivariateNormal(
+    torch.zeros(2 * n_pts), K_pw_block
+).sample()
+prior_sample_pw_real = prior_sample_pw[:n_pts]
+```
+
+```{python}
+#| echo: false
+plot_2d_field(xx, yy, prior_sample_pw_real.reshape(xx.shape),
+              f"Plane Wave Kernel (k={k:.2f}, N={n_basis} directions)")
+```
+
+## Part 5 — Generate Measurements
+
+```{python}
+#| echo: true
+# Select random measurement locations
+n_meas = 60
+meas_indices = np.random.choice(n_pts, n_meas, replace=False)
+meas_pts = test_pts[meas_indices]
+pf_true = pf_super
+meas_values = pf_true[meas_indices]
+```
+
+```{python}
+#| echo: false
+fig, ax = plt.subplots(figsize=(6, 5))
+plot_2d_field(xx, yy, pf_true.real.reshape(xx.shape),
+              "True Field with Measurement Points", ax=ax)
+ax.scatter(meas_pts[:, 0], meas_pts[:, 1], 
+           c="red", marker="x", s=100, label="N=60 Measurements")
+ax.legend()
+plt.show()
+```
+
+## Part 5 — GP Regression: The Math
+
+**Prior:** $f \sim \mathcal{GP}(0, k(\mathbf{x}, \mathbf{x}'))$
+
+**Likelihood:** $y_n = f(\mathbf{x}_n) + \epsilon_n, \quad \epsilon_n \sim \mathcal{N}(0, \sigma_n^2)$
+
+**Posterior predictive distribution:**
+$$p(\mathbf{f}_* | \mathbf{X}_*, \mathbf{X}, \mathbf{y}) = \mathcal{N}(\boldsymbol{\mu}_*, \boldsymbol{\Sigma}_*)$$
+
+where:
+$$\boldsymbol{\mu}_* = \mathbf{K}_* (\mathbf{K} + \sigma_n^2 \mathbf{I})^{-1} \mathbf{y}$$
+$$\boldsymbol{\Sigma}_* = \mathbf{K}_{**} - \mathbf{K}_* (\mathbf{K} + \sigma_n^2 \mathbf{I})^{-1} \mathbf{K}_*^T$$
+
+- $\mathbf{K}$: covariance between training points
+- $\mathbf{K}_*$: covariance between test and training points
+- $\mathbf{K}_{**}$: covariance between test points
+
+## GP Regression - 1
+### Isotropic RBF
+```{python}
+#| echo: false
+from kernel_fncs import plot_gp_posterior, plot_complex_gp_posterior
+
+fig, axs = plt.subplots(1, 3, figsize=(18, 5))
+# Regression with real-valued kernels
+plot_gp_posterior(kernel_iso, "Isotropic RBF", 
+                  meas_pts, meas_values.real, test_pts, xx, yy, [axs[0], axs[2]])
+plot_2d_field(xx, yy, pf_super.real, "True Sound Field", axs[1])
+
+```
+
+## GP Regression - 2
+### Anisotropic RBF
+```{python}
+#| echo: false
+fig, axs = plt.subplots(1, 3, figsize=(18, 5))
+
+plot_gp_posterior(kernel_aniso, "Anisotropic RBF", 
+                  meas_pts, meas_values.real, test_pts, xx, yy,[axs[0], axs[2]])
+
+plot_2d_field(xx, yy, pf_super.real, "True Sound Field", axs[1])
+
+```
+
+## GP Regression
+### Bessel
+
+```{python}
+#| echo: false
+fig, axs = plt.subplots(1, 3, figsize=(18, 5))
+plot_gp_posterior(kernel_bessel, "Bessel J₀", 
+                  meas_pts, meas_values.real, test_pts, xx, yy, [axs[0], axs[2]])
+
+plot_2d_field(xx, yy, pf_super.real, "True Sound Field", axs[1])
+```
+
+## GP Regression
+### Hierarchical Plane Wave Kernel
+
+```{python}
+#| echo: false
+
+fig, axs = plt.subplots(1, 3, figsize=(18, 5))
+
+# Regression with complex plane wave kernel
+mean_complex, stddev_complex = plot_complex_gp_posterior(
+    kernel_pw_real, kernel_pw_imag, "Plane Wave",
+    meas_pts, meas_values, test_pts, xx, yy, [axs[0], axs[2]]
+)
+
+plot_2d_field(xx, yy, pf_super.real, "True Sound Field", axs[1])
+
+```
+
+## Part 5 — Posterior Mean (Reconstruction)
+
+```{python}
+#| echo: false
+#| fig-cap: "GP posterior mean - our best reconstruction"
+# Posterior plots are produced by plot_gp_posterior / plot_complex_gp_posterior above.
+```
+
+**Observation:** The Bessel and Plane Wave kernels (physics-informed) capture the wave structure better than generic RBF kernels!
+
+## Part 5 — Posterior Uncertainty
+
+```{python}
+#| echo: false
+#| fig-cap: "GP posterior standard deviation - uncertainty quantification"
+# Uncertainty maps are produced by the plotting helpers used above.
+```
+
+**Key insight:** 
+- Low uncertainty near measurements (red x's)
+- High uncertainty far from measurements
+- This is the power of GPs: principled uncertainty quantification!
+
+## Part 6 — Hyperparameter Optimization
+
+How to choose $\ell$, $\sigma_f^2$, $\sigma_n^2$?
+
+**Answer:** Maximize the **marginal likelihood** (evidence):
+$\log p(\mathbf{y} | \mathbf{X}, \theta) = -\frac{1}{2}\mathbf{y}^T\mathbf{K}_\theta^{-1}\mathbf{y} - \frac{1}{2}\log|\mathbf{K}_\theta| - \frac{N}{2}\log 2\pi$
+
+where $\mathbf{K}_\theta = k_\theta(\mathbf{X}, \mathbf{X}) + \sigma_n^2 \mathbf{I}$
+
+```{python}
+#| echo: true
+#| eval: false
+from kernel_fncs import ExactGPModel
+import torch.optim
+
+# Create model
+likelihood = gpytorch.likelihoods.GaussianLikelihood()
+model = ExactGPModel(meas_pts, torch.tensor(meas_values.real), 
+                     likelihood, kernel_aniso)
+
+# Training mode
+model.train()
+likelihood.train()
+
+# Optimizer
+optimizer = torch.optim.Adam(model.parameters(), lr=0.1)
+mll = gpytorch.mlls.ExactMarginalLogLikelihood(likelihood, model)
+
+# Optimization loop
+for i in range(100):
+    optimizer.zero_grad()
+    output = model(meas_pts)
+    loss = -mll(output, torch.tensor(meas_values.real))
+    loss.backward()
+    optimizer.step()
+```
+
+## Part 6 — Why Marginal Likelihood?
+
+The marginal likelihood automatically balances:
+
+1. **Data fit:** $-\frac{1}{2}\mathbf{y}^T\mathbf{K}_\theta^{-1}\mathbf{y}$ (how well model explains data)
+
+2. **Model complexity:** $-\frac{1}{2}\log|\mathbf{K}_\theta|$ (penalty for complex models)
+
+**Occam's Razor:** Automatically prefers simpler explanations!
+
+**Benefit:** No need for cross-validation - the marginal likelihood is computed on training data only.
+
+## Summary & Key Takeaways
+
+1. **GPs are distributions over functions** - infinite-dimensional generalization of MVN
+
+2. **The kernel is everything** - encodes prior assumptions about spatial structure
+
+3. **Physics-informed kernels** (Bessel, Plane Wave) outperform generic kernels (RBF)
+
+4. **Uncertainty quantification** - GPs naturally provide prediction uncertainty
+
+5. **Hyperparameter optimization** - marginal likelihood provides principled model selection
+
+6. **Scalability challenge** - Exact GPs are $\mathcal{O}(N^3)$. For $N > 5000$, use approximate methods (sparse GPs, variational inference)
+
+## Next Steps & Resources
+
+**Advanced topics:**
+- Sparse GPs for large datasets
+- Variational inference (e.g., SVGP)
+- Deep kernel learning
+- Multi-output GPs for vector fields
+
+**Libraries:**
+- [GPyTorch](https://gpytorch.ai/) - Modern, GPU-accelerated
+- [GPFlow](https://www.gpflow.org/) - TensorFlow-based
+- [Pyro](https://pyro.ai/) - Probabilistic programming
+
+**References:**
+- Rasmussen & Williams, *Gaussian Processes for Machine Learning* (2006)
+- [A Visual Exploration of Gaussian Processes](https://distill.pub/2019/visual-exploration-gaussian-processes/)
+
+## Thank You! Questions?
+
+Contact: [Your email/website]
+
+Code: [GitHub repository]
+
+---
+
+## last slide {.scrollable}
+
+```{python}
+#| echo: true
+
+#| echo: true
+import torch
+import torch.optim
+from gpytorch.kernels import ScaleKernel
+from kernel_fncs import RotationalAnisotropicRBFKernel, ExactGPModel # Assuming ExactGPModel is generic GP class
+
+# 1. Prepare data for a single-output (real part) GP
+X_train = meas_pts
+y_train = torch.tensor(meas_values.real, dtype=torch.float32)
+
+# 2. Define the Anisotropic RBF Kernel and model (re-initializing for optimization)
+# Use a fresh kernel instance with initial parameters
+optimized_kernel_aniso = ScaleKernel(
+    RotationalAnisotropicRBFKernel(ard_num_dims=2, Q_matrix=None)
+)
+# Set initial values (can be arbitrary)
+optimized_kernel_aniso.outputscale = torch.tensor(1.0)
+optimized_kernel_aniso.base_kernel.lengthscale = torch.tensor([1.0, 1.0]) # Start isotropic
+likelihood = gpytorch.likelihoods.GaussianLikelihood()
+
+class OptimizedGP2D(gpytorch.models.ExactGP):
+    def __init__(self, X_train, y_train, likelihood, kernel):
+        super().__init__(X_train, y_train, likelihood)
+        self.mean_module = gpytorch.means.ZeroMean()
+        self.covar_module = kernel
+    def forward(self, x):
+        return gpytorch.distributions.MultivariateNormal(
+            self.mean_module(x), self.covar_module(x)
+        )
+
+model_opt = OptimizedGP2D(X_train, y_train, likelihood, optimized_kernel_aniso)
+
+# 3. Training/Optimization setup
+model_opt.train(); likelihood.train()
+optimizer = torch.optim.Adam(model_opt.parameters(), lr=0.1)
+mll = gpytorch.mlls.ExactMarginalLogLikelihood(likelihood, model_opt)
+
+print(f"Initial lengthscales: {model_opt.covar_module.base_kernel.lengthscale.data.numpy()}")
+print(f"Initial noise (sigma_n): {math.sqrt(model_opt.likelihood.noise.data.item()):.4f}")
+
+# 4. Optimization loop
+for i in range(100):
+    optimizer.zero_grad()
+    out = model_opt(X_train)
+    loss = -mll(out, y_train)
+    loss.backward()
+    # if (i+1) % 20 == 0:
+    #     print(f"Iter {i+1}: Loss={loss.item():.3f}, ls={model_opt.covar_module.base_kernel.lengthscale.data.numpy()}")
+    optimizer.step()
+
+# 5. Print final optimized parameters
+print(f"\nFinal optimized lengthscales: {model_opt.covar_module.base_kernel.lengthscale.data.numpy()}")
+print(f"Final optimized signal variance (sigma_f^2): {model_opt.covar_module.outputscale.data.item():.4f}")
+print(f"Final optimized noise (sigma_n): {math.sqrt(model_opt.likelihood.noise.data.item()):.4f}")
+
+```
+
+## Reconstruct {.scrollable}
+
+```{python}
+#| echo: true
+model_opt.eval(); likelihood.eval()
+X_test = test_pts # Full 2D grid
+y_true_real = pf_super.real.reshape(xx.shape) # True field for comparison
+
+with torch.no_grad(), gpytorch.settings.fast_pred_var():
+    # Make prediction on the full grid
+    pred_opt = likelihood(model_opt(X_test))
+    mean_opt = pred_opt.mean
+    lower_opt, upper_opt = pred_opt.confidence_region()
+
+# Reshape for plotting
+mean_opt_2d = mean_opt.reshape(xx.shape)
+stddev_opt_2d = (upper_opt - mean_opt).reshape(xx.shape)
+
+# Create visualization
+fig, axs = plt.subplots(1, 3, figsize=(18, 5))
+
+# Plot true field
+plot_2d_field(xx, yy, y_true_real, "True Sound Field", axs[0])
+
+# Plot reconstructed mean
+plot_2d_field(xx, yy, mean_opt_2d.numpy(), 
+              "Reconstructed Field (Posterior Mean)", axs[1])
+
+# Plot uncertainty (standard deviation)
+plot_2d_field(xx, yy, stddev_opt_2d.numpy(), 
+              "Uncertainty (Posterior Std)", axs[2],
+              cmap = 'bone')
+
+# Add measurement points to mean plot
+axs[1].scatter(meas_pts[:, 0], meas_pts[:, 1], 
+               c='red', marker='x', s=100, label='Measurements')
+axs[1].legend()
+
+plt.tight_layout()
+plt.show()
+```
+
+## Reconstruction with Different Kernels {.scrollable}
+
+### Isotropic RBF Kernel
+```{python}
+#| echo: false
+# Create model with isotropic RBF kernel
+optimized_kernel_iso = ScaleKernel(IsotropicRBFKernel(params={'scale': 1.0}))
+model_iso = OptimizedGP2D(X_train, y_train, likelihood, optimized_kernel_iso)
+
+# Training
+model_iso.train(); likelihood.train()
+optimizer = torch.optim.Adam(model_iso.parameters(), lr=0.1)
+mll = gpytorch.mlls.ExactMarginalLogLikelihood(likelihood, model_iso)
+
+for i in range(100):
+    optimizer.zero_grad()
+    out = model_iso(X_train)
+    loss = -mll(out, y_train)
+    loss.backward()
+    optimizer.step()
+
+# Prediction and plotting
+model_iso.eval(); likelihood.eval()
+with torch.no_grad(), gpytorch.settings.fast_pred_var():
+    pred = likelihood(model_iso(X_test))
+    mean = pred.mean
+    lower, upper = pred.confidence_region()
+
+# Plotting
+fig, axs = plt.subplots(1, 3, figsize=(18, 5))
+plot_2d_field(xx, yy, y_true_real, "True Sound Field", axs[0])
+plot_2d_field(xx, yy, mean.reshape(xx.shape).numpy(), 
+              "Reconstructed Field (Isotropic RBF)", axs[1])
+plot_2d_field(xx, yy, (upper - mean).reshape(xx.shape).numpy(), 
+              "Uncertainty", axs[2], cmap='bone')
+axs[1].scatter(meas_pts[:, 0], meas_pts[:, 1], c='red', marker='x', s=100)
+plt.tight_layout()
+plt.show()
+```
+
+### Bessel Kernel
+```{python}
+#| echo: false
+# Create model with Bessel kernel
+optimized_kernel_bessel = BesselKernel(params={'sigma': 1.0, 'k': k})
+model_bessel = OptimizedGP2D(X_train, y_train, likelihood, optimized_kernel_bessel)
+
+# Training
+model_bessel.train(); likelihood.train()
+optimizer = torch.optim.Adam(model_bessel.parameters(), lr=0.1)
+mll = gpytorch.mlls.ExactMarginalLogLikelihood(likelihood, model_bessel)
+
+for i in range(100):
+    optimizer.zero_grad()
+    out = model_bessel(X_train)
+    loss = -mll(out, y_train)
+    loss.backward()
+    optimizer.step()
+
+# Prediction and plotting
+model_bessel.eval(); likelihood.eval()
+with torch.no_grad(), gpytorch.settings.fast_pred_var():
+    pred = likelihood(model_bessel(X_test))
+    mean = pred.mean
+    lower, upper = pred.confidence_region()
+
+# Plotting
+fig, axs = plt.subplots(1, 3, figsize=(18, 5))
+plot_2d_field(xx, yy, y_true_real, "True Sound Field", axs[0])
+plot_2d_field(xx, yy, mean.reshape(xx.shape).numpy(), 
+              "Reconstructed Field (Bessel)", axs[1])
+plot_2d_field(xx, yy, (upper - mean).reshape(xx.shape).numpy(), 
+              "Uncertainty", axs[2], cmap='bone')
+axs[1].scatter(meas_pts[:, 0], meas_pts[:, 1], c='red', marker='x', s=100)
+plt.tight_layout()
+plt.show()
+```
+
+### Plane Wave Kernel
+```{python}
+#| echo: false
+# Create complex GP model with plane wave kernels
+n_basis = 8
+angles = np.linspace(0, 2*np.pi, n_basis, endpoint=False)
+directions = torch.tensor(np.column_stack([np.cos(angles), np.sin(angles)]), 
+                         dtype=torch.float32)
+params_pw = {'sigma_l_init': 1.0, 'k': k}
+kernel_pw_real = RealPartPlaneWaveKernel(params_pw, directions)
+kernel_pw_imag = ImagPartPlaneWaveKernel(params_pw, directions)
+
+# Training and prediction handled by plot_complex_gp_posterior
+fig, axs = plt.subplots(1, 3, figsize=(18, 5))
+mean_complex, stddev_complex = plot_complex_gp_posterior(
+    kernel_pw_real, kernel_pw_imag, "Plane Wave",
+    meas_pts, meas_values, test_pts, xx, yy, [axs[0], axs[2]]
+)
+plot_2d_field(xx, yy, pf_super.real, "True Sound Field", axs[1])
+plt.tight_layout()
+plt.show()
+```
+
+**Observations:**
+1. The Isotropic RBF kernel produces smooth reconstructions but misses wave-like patterns
+2. The Bessel kernel captures circular wave patterns better
+3. The Plane Wave kernel best reconstructs directional wave propagation
+4. All models show increased uncertainty far from measurement points
