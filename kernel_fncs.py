@@ -137,6 +137,72 @@ class RealPartPlaneWaveKernel(Kernel):
         K_rr = torch.sum(W * torch.cos(kD), dim=-1)  # [n1, n2]
         return K_rr
 
+class ComplexPlaneWaveKernel(Kernel):
+    """
+    Composite kernel for a proper complex Gaussian Process modeled via
+    plane-wave spectral expansion.
+
+    Builds the full 2N × 2N block covariance:
+        K = [[K_rr, K_ri],
+             [K_riᵀ, K_rr]]
+
+    where:
+        K_rr(x,x') = Σ_l 0.5 σ_l cos(k d_lᵀ(x - x'))
+        K_ri(x,x') = Σ_l 0.5 σ_l sin(k d_lᵀ(x - x'))
+
+    Args:
+        params: dict
+            - 'sigma_l_init': Initial directional weights (default 1.0)
+            - 'k': Wavenumber
+        basis_directions: Tensor [N_directions, spatial_dim] with unit directions
+    """
+    has_lengthscale = False
+
+    def __init__(self, params: dict, basis_directions: torch.Tensor, **kwargs):
+        super().__init__(**kwargs)
+        N_dir = basis_directions.size(0)
+
+        # Trainable per-direction amplitudes σ_l
+        self.register_parameter(
+            "sigma_l",
+            nn.Parameter(torch.ones(N_dir) * float(params.get("sigma_l_init", 1.0)))
+        )
+        self.k = float(params.get("k", 1.0))
+        self.register_buffer("directions", basis_directions)
+
+    def _compute_components(self, x1, x2):
+        """Compute cosine (real-real) and sine (real-imag) components."""
+        D = x1.unsqueeze(1) - x2.unsqueeze(0)  # [n1, n2, d]
+        D_proj = torch.einsum("ijd, Ld -> ijL", D, self.directions)  # [n1, n2, L]
+        kD = self.k * D_proj
+        W = self.sigma_l.unsqueeze(0).unsqueeze(0) / 2.0  # [1,1,L]
+
+        K_rr = torch.sum(W * torch.cos(kD), dim=-1)
+        K_ri = torch.sum(W * torch.sin(kD), dim=-1)
+        return K_rr, K_ri
+
+    def forward(self, x1, x2, diag=False, **params):
+        # Handle diagonal directly
+        if diag:
+            n = x1.size(0)
+            diag_val = self.sigma_l.sum() / 2.0
+            return torch.cat([
+                diag_val * torch.ones(n, device=x1.device),
+                diag_val * torch.ones(n, device=x1.device)
+            ])
+
+        # Compute components
+        K_rr, K_ri = self._compute_components(x1, x2)
+
+        # Cross-covariance mode (used for test/train predictions)
+        if x1.size(0) != x2.size(0):
+            return K_rr, K_ri, K_ri.transpose(-1, -2), K_rr
+
+        # Assemble full 2N × 2N block covariance
+        K_top = torch.cat([K_rr, K_ri], dim=1)
+        K_bottom = torch.cat([K_ri.transpose(-1, -2), K_rr], dim=1)
+        K_full = torch.cat([K_top, K_bottom], dim=0)
+        return K_full
 
 class ImagPartPlaneWaveKernel(Kernel):
     """
@@ -291,6 +357,8 @@ def plot_gp_posterior(
     stddev = 0.5 * (upper - lower)
     if axes is not None:
         ax1, ax2 = axes
+    else:
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
     # Plot posterior mean
     plot_2d_field(xx, yy, mean.reshape(xx.shape),
                   f"GP Posterior Mean ({kernel_name})", ax1)
@@ -372,6 +440,8 @@ def plot_complex_gp_posterior(
     stddev_imag = 0.5 * (upper_imag - lower_imag)
     if axes is not None:
         ax1, ax2 = axes
+    else:
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
     # Plot real part only
     plot_2d_field(xx, yy, mean_real.reshape(xx.shape),
                   f"GP Posterior Mean - Real ({kernel_name})", ax1)

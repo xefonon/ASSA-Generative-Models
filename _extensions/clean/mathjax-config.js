@@ -7,7 +7,7 @@ window.MathJax = {
     processEnvironments: true
   },
   chtml: {
-    font: 'mathjax-asana'
+    font: 'mathjax-tex'  // Options include 'TeX', 'STIX-Web', 'Asana Math', etc.
   },
   startup: {
     ready: () => {
