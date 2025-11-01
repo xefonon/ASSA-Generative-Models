@@ -1,0 +1,729 @@
+---
+title: Supervised learning methods - Generative models
+subtitle: Variational Bayes for Direction of Arrival (DOA)
+format: clean-revealjs
+author:
+  - name: Xenofon Karakonstantis
+    orcid: 0000-0001-6810-2028
+    email: xekr@demant.com
+    affiliations: Senior DSP & ML Engineer
+date: today
+bibliography: gp_refs.bib
+link-citations: true
+---
+
+## Overview
+
+1. Problem Setup — Array Signal Model and DOA geometry [[Signal Model]{.button}](#sec-signal)
+2. Bayesian Generative Model — Priors and Assumptions [[Model]{.button}](#sec-model)
+3. Variational Bayes Inference — Advanced Derivation [[VB]{.button}](#sec-vb)
+4. Classical DOA Methods — MUSIC and MVDR [[Classical]{.button}](#sec-classical)
+5. Practical Considerations — Grid, Off-grid, and ARD [[Practice]{.button}](#sec-practical)
+6. Tutorial (Code) — VB DOA Estimation on Synthetic Data [[Tutorial]{.button}](#sec-tutorial)
+
+## Python Packages
+
+:::{.callout-warning}
+
+### Required Software
+
+```{.python}
+pip install numpy scipy matplotlib torch pyro-ppl
+```
+
+:::
+
+# Signal Model {#sec-signal background-color="#40666e"}
+
+## Narrowband ULA model {.smaller}
+
+Consider a uniform linear array (ULA) of $M$ microphones receiving $K$ narrowband sources from directions $\boldsymbol\theta = [\theta_1,\dots,\theta_K]$ (in degrees)
+$$
+\mathbf x(t) = \mathbf A(\boldsymbol\theta)\, \mathbf s(t) + \mathbf n(t), \qquad t=1,\dots,T
+$$
+
+- $\mathbf x(t)\in \mathbb C^{M}$: array snapshot at time $t$.
+
+- $\mathbf s(t)\in \mathbb C^{K}$: source signals.
+
+- $\mathbf n(t)\sim \mathcal{CN}(\mathbf 0, \tau^{-1}\mathbf I)$: spatially white circular complex Gaussian noise.
+
+- $\mathbf A(\boldsymbol\theta)=[\mathbf a(\theta_1),\dots,\mathbf a(\theta_K)]\in\mathbb C^{M\times K}$: steering matrix.
+
+For inter-element spacing $d$ (in wavelengths), the ULA steering vector for angle $\theta$ (in degrees) is
+$$
+\mathbf a(\theta) = \frac{1}{\sqrt M}\big[1,\ e^{j\pi d\sin\theta},\ e^{j2\pi d\sin\theta},\ \dots,\ e^{j\pi (M-1)d\sin\theta}\big]^\top.
+$$
+
+The narrowband assumption holds when the signal bandwidth is small relative to the carrier such that each snapshot is a single complex phasor across sensors.
+
+---
+
+## Sample covariance and subspaces
+
+Define the sample covariance
+$$
+\mathbf R_{xx} = \tfrac{1}{T}\sum_{t=1}^T \mathbf x(t)\mathbf x(t)^H \in \mathbb C^{M\times M}.
+$$
+
+Classical subspace methods (MUSIC, MVDR/Capon) exploit its eigen-structure; Bayesian method infers sources sparsely on an angle grid and can work well even at low $T$ by sharing information across snapshots.
+
+# Bayesian Model and Priors {#sec-model background-color="#40666e"}
+
+## Grid-based sparse generative model
+
+We discretize the angle domain on a grid $\{\theta_g\}_{g=1}^G$ and form $\mathbf A\in\mathbb C^{M\times G}$. Only a few grid atoms are active. For each snapshot $t$
+$$
+\mathbf x(t) = \mathbf A\,\mathbf s(t) + \mathbf n(t), \qquad \mathbf n(t)\sim\mathcal{CN}(\mathbf 0,\tau^{-1}\mathbf I).
+$$
+
+Sparsity is induced by Automatic Relevance Determination (ARD) priors on the complex source coefficients $\{s_g(t)\}$
+
+$$
+\begin{aligned}
+&s_g(t)\mid \alpha_g \sim \mathcal{CN}(0,\alpha_g^{-1})\quad \text{independent across } t,\\
+&\alpha_g \sim \mathrm{Gamma}(a_0,b_0), \qquad \tau\sim \mathrm{Gamma}(c_0,d_0),
+\end{aligned}
+$$
+
+with small hyperparameters $(a_0,b_0,c_0,d_0)$ enforcing weakly-informative priors. Marginalizing $\alpha_g$ yields (complex) Student-t heavy-tailed priors that promote sparsity.
+
+---
+
+## Posterior factorization
+
+We seek a mean-field variational posterior
+$$
+q(\mathbf S,\boldsymbol\alpha,\tau) = q(\mathbf S)\, q(\boldsymbol\alpha)\, q(\tau)
+$$
+
+that maximizes the Evidence Lower Bound (ELBO). Here $\mathbf S = [\mathbf s(1),\dots,\mathbf s(T)]\in\mathbb C^{G\times T}$.
+
+# Variational Bayes (Derivation) {#sec-vb background-color="#40666e"}
+
+## Coordinate updates (complex-valued)
+
+Let $\mathbf \Phi \triangleq \mathbf A\in\mathbb C^{M\times G}$, and denote expectations $\mathbb E_q[\cdot]$.
+
+- Source posterior $q(\mathbf S)$ is complex Gaussian factorizing over snapshots
+  $$
+  q(\mathbf s(t)) = \mathcal{CN}\big(\mathbf m_s(t),\, \mathbf \Sigma_s\big),\quad t=1,\dots,T,
+  $$
+
+  where the snapshot-independent covariance and mean are
+
+  $$
+  \mathbf \Sigma_s = \Big(\operatorname{Diag}(\mathbb E[\boldsymbol\alpha]) + \mathbb E[\tau] \; \mathbf \Phi^H\mathbf \Phi\Big)^{-1},\qquad
+  \mathbf m_s(t) = \mathbb E[\tau] \; \mathbf \Sigma_s\,\mathbf \Phi^H\,\mathbf x(t).
+  $$
+
+  Note: for complex Gaussians we assume proper (circular) form; cross-covariances vanish.
+
+- ARD precisions $q(\alpha_g)$ are Gamma
+
+  $$
+  q(\alpha_g) = \mathrm{Gamma}\big(a_g, b_g\big),\quad a_g = a_0 + \tfrac{T}{2},\quad b_g = b_0 + \tfrac{1}{2}\sum_{t=1}^T\Big(|m_{s,g}(t)|^2 + [\mathbf \Sigma_s]_{gg}\Big).
+  $$
+
+  Hence $\mathbb E[\alpha_g] = a_g/b_g$. Including $[\mathbf \Sigma_s]_{gg}$ is essential; it accounts for posterior uncertainty, avoiding over-pruning.
+
+- Noise precision $q(\tau)$ is Gamma:
+  $$
+  q(\tau)=\mathrm{Gamma}(a_\tau,b_\tau),\quad a_\tau = c_0 + \tfrac{MT}{2},\quad b_\tau = d_0 + \tfrac{1}{2}\sum_{t=1}^T\big\|\mathbf x(t) - \mathbf \Phi\,\mathbf m_s(t)\big\|_2^2 \\
+  + \tfrac{T}{2}\operatorname{Tr}\big(\mathbf \Phi\,\mathbf \Sigma_s\,\mathbf \Phi^H\big).
+  $$
+
+These updates monotonically increase the ELBO and converge to a stationary point. The shared $\mathbf \Sigma_s$ efficiently ties information across snapshots.
+
+---
+
+## ELBO (sketch)
+
+Let $\mathbf M_s=[\mathbf m_s(1),\dots,\mathbf m_s(T)]$. Up to constants,
+$$
+\begin{aligned}
+\mathcal L &= \mathbb E_q[\log p(\mathbf X\mid \mathbf S,\tau)] + \mathbb E_q[\log p(\mathbf S\mid \boldsymbol\alpha)] + \mathbb E_q[\log p(\boldsymbol\alpha)] + \mathbb E_q[\log p(\tau)] \\
+&\quad - \mathbb E_q[\log q(\mathbf S)] - \mathbb E_q[\log q(\boldsymbol\alpha)] - \mathbb E_q[\log q(\tau)] \\
+&= \tfrac{MT}{2}\,\mathbb E[\log \tau] - \tfrac{\mathbb E[\tau]}{2}\Big(\sum_t\|\mathbf x(t)-\mathbf \Phi\mathbf m_s(t)\|_2^2 + T\operatorname{Tr}(\mathbf \Phi\mathbf \Sigma_s\mathbf \Phi^H)\Big) \\
+&\quad - \tfrac{1}{2}\sum_g \mathbb E[\alpha_g]\Big(\sum_t |m_{s,g}(t)|^2 + T[\mathbf \Sigma_s]_{gg}\Big) + \text{Gamma terms} + \text{entropy terms}.
+\end{aligned}
+$$
+The explicit Gamma and entropy contributions follow standard conjugate-exponential-family forms.
+
+---
+
+## Beyond conjugacy: general VI, SVI, and amortization
+
+When conjugacy is unavailable (e.g., off-grid continuous DOAs or non-Gaussian priors), we maximize the ELBO by gradient ascent using stochastic variational inference (SVI).
+
+- Reparameterization trick: for latent $\mathbf z \sim \mathcal N(\boldsymbol\mu, \operatorname{Diag}(\boldsymbol\sigma^2))$, write $\mathbf z = \boldsymbol\mu + \boldsymbol\sigma \odot \boldsymbol\epsilon,\ \boldsymbol\epsilon\sim\mathcal N(\mathbf 0,\mathbf I)$ to obtain low-variance gradients of $\mathbb E_{q_\phi}[\cdot]$ w.r.t. $\phi=(\mu,\sigma)$.
+- Natural gradients improve conditioning for exponential-family posteriors.
+- Mini-batching across snapshots $t$ makes optimization scale linearly in $T$.
+
+Amortized inference (VAE): learn an encoder $\phi$ mapping observations to variational parameters, $\phi_{\text{enc}}\!:\mathbf x(t)\mapsto (\boldsymbol\mu_t,\boldsymbol\sigma_t)$, while the decoder is the array dictionary likelihood $p_\theta(\mathbf x\mid \mathbf s)$ (with $\theta$ fixed or learnable). This yields fast test-time inference and improved statistical efficiency.
+
+Pyro implements these patterns with a declarative probabilistic program (model) and a guide (variational family), optimized via SVI.
+
+# Classical DOA Baselines {#sec-classical background-color="#40666e"}
+
+## MUSIC and MVDR (Capon)
+
+- MUSIC exploits the orthogonality between steering vectors of true sources and the estimated noise subspace of $\mathbf R_{xx}$. The spatial pseudo-spectrum is
+  $$
+  P_{\text{MUSIC}}(\theta) = \frac{1}{\|\mathbf E_n^H\,\mathbf a(\theta)\|_2^2},
+  $$
+  where $\mathbf E_n$ stacks the noise eigenvectors.
+- MVDR minimizes output power with a distortionless response:
+  $$
+  P_{\text{MVDR}}(\theta) = \frac{1}{\mathbf a(\theta)^H\,\mathbf R_{xx}^{-1}\,\mathbf a(\theta)}.
+  $$
+VB-SBL connects to these by implicitly estimating a sparse spectrum. Unlike MUSIC, it does not require explicit model order selection; ARD prunes inactive components automatically.
+
+# Practical considerations {#sec-practical background-color="#40666e"}
+
+:::{.callout-tip}
+- Grid resolution vs. complexity: finer grids improve resolution but increase $G$ and matrix inversions. Use warm-starts/coarse-to-fine or off-grid refinements.
+- Off-grid bias: basis mismatch degrades both subspace and VB methods; refine via local Newton steps on $\theta$ or employ continuous dictionaries.
+- Snapshots $T$: too few snapshots inflate variance; VB helps by sharing $\mathbf \Sigma_s$ across $t$.
+- Regularization: add $\epsilon\mathbf I$ when inverting $\mathbf R_{xx}$ or computing $\mathbf \Sigma_s$.
+- Model order: ARD automatically controls the number of active sources; inspect $\mathbb E[\alpha_g]$.
+:::
+
+---
+
+## Nomenclature
+
+| Symbol | Meaning |
+| :-- | :-- |
+| $M, T, G$ | microphones, snapshots, grid size |
+| $\mathbf X\in\mathbb C^{M\times T}$ | stacked snapshots |
+| $\mathbf A\in\mathbb C^{M\times G}$ | dictionary/steering matrix |
+| $\mathbf S\in\mathbb C^{G\times T}$ | grid source coefficients |
+| $\boldsymbol\alpha\in\mathbb R_+^G$ | ARD precisions |
+| $\tau$ | noise precision (inverse variance) |
+
+# Pyro: SVI for DOA (optional) {#sec-pyro background-color="#40666e"}
+
+## Complex-to-real augmentation and SVI model
+
+We represent complex variables in $\mathbb R$ by stacking real and imaginary parts. For $\mathbf A\in\mathbb C^{M\times K}$,
+$$
+  \\tilde{\mathbf A} =
+\begin{bmatrix}
+\Re\,\mathbf A & -\Im\,\mathbf A \\
+\Im\,\mathbf A & \ \Re\,\mathbf A
+\end{bmatrix} \in \mathbb R^{2M\times 2K},\quad
+  \\tilde{\mathbf s}(t)=\begin{bmatrix}\Re\,\mathbf s(t)\\ \Im\,\mathbf s(t)\end{bmatrix},\ \tilde{\mathbf x}(t)=\begin{bmatrix}\Re\,\mathbf x(t)\\ \Im\,\mathbf x(t)\end{bmatrix}.
+$$
+Then $\tilde{\mathbf x}(t) \sim \mathcal N\big(\tilde{\mathbf A}\,\tilde{\mathbf s}(t),\, \tau^{-1}\mathbf I\big)$. ARD acts on source pairs: we share precision between real/imag parts of the same grid atom.
+
+```{python}
+#| echo: true
+#| eval: true
+#| label: pyro-svi
+
+import torch
+import pyro
+import pyro.distributions as dist
+from pyro.infer import SVI, Trace_ELBO
+from pyro.optim import ClippedAdam
+from torch.distributions import constraints
+import torch.nn.functional as F
+
+pyro.enable_validation(True)
+torch.set_default_dtype(torch.float32)
+
+def complex_to_real_aug(Ac):
+    # Ac: (M,K) complex torch tensor -> (2M, 2K) real (float32)
+    Ar = torch.view_as_real(Ac)        # (M,K,2)
+    A_re = Ar[..., 0].to(torch.get_default_dtype())
+    A_im = Ar[..., 1].to(torch.get_default_dtype())
+    top = torch.cat([A_re, -A_im], dim=1)   # (M,2K)
+    bottom = torch.cat([A_im, A_re], dim=1) # (M,2K)
+    Atilde = torch.cat([top, bottom], dim=0) # (2M,2K)
+    return Atilde
+
+def stack_complex(Xc):
+    # Xc: (M, T) complex -> (2M, T) real
+    Xr = torch.view_as_real(Xc)
+    X_re, X_im = Xr[..., 0], Xr[..., 1]
+    return torch.cat([X_re.to(torch.get_default_dtype()), X_im.to(torch.get_default_dtype())], dim=0)
+
+
+class PyroDOA:
+  def __init__(self, A_complex, device='cpu'):
+    self.device = device
+    # Perform complex->real conversion on CPU to avoid any device limitations, then move
+    self.A_complex = A_complex  # keep on CPU
+    Atilde_cpu = complex_to_real_aug(self.A_complex.cpu())  # (2M,2K) float (CPU)
+    self.A = Atilde_cpu.to(device)
+    self.M2, self.K2 = self.A.shape
+    assert self.K2 % 2 == 0
+
+  def model(self, X_tilde):
+    # X_tilde: (2M, T) float
+    M2, T = X_tilde.shape
+    assert M2 == self.M2
+    K = self.K2 // 2
+
+    # numerically stable / weak priors (not 1e-3)
+    alpha_shape = torch.full((K,), 1e-2, device=self.device)
+    alpha_rate  = torch.full((K,), 1e-4, device=self.device)
+
+    with pyro.plate('atoms', K):
+      alpha = pyro.sample('alpha', dist.Gamma(alpha_shape, alpha_rate))  # (K,) on CPU
+      alpha = alpha.to(self.device)
+      alpha_pair = alpha.repeat_interleave(2)  # (2K,) on device
+
+    tau_cpu = pyro.sample('tau', dist.Gamma(torch.tensor(1.0), torch.tensor(1.0)))  # CPU
+    tau = tau_cpu.to(self.device)
+
+    # s: shape (T, 2K)
+    scale = torch.sqrt(1.0 / (alpha_pair + 1e-8))  # (2K,)
+    # sample s under time plate; use loc vectorized
+    with pyro.plate('time', T):
+      s = pyro.sample('s',
+              dist.Normal(torch.zeros(self.K2, device=self.device),
+                    scale).to_event(1))  # returns shape (T,2K)
+      # mean shape (T,2M)
+      mean = s @ self.A.T
+      obs_scale = torch.sqrt(1.0 / tau)
+      pyro.sample('x', dist.Normal(mean, obs_scale).to_event(1), obs=X_tilde.T)
+
+  def guide(self, X_tilde):
+    M2, T = X_tilde.shape
+    K = self.K2 // 2
+
+    # Variational params for alpha (keep on CPU so Gamma sampling avoids MPS op)
+    log_a_alpha = pyro.param('log_a_alpha', torch.zeros(K))
+    log_b_alpha = pyro.param('log_b_alpha', torch.zeros(K))
+    a_alpha = torch.exp(log_a_alpha)
+    b_alpha = torch.exp(log_b_alpha)
+    with pyro.plate('atoms', K):
+      pyro.sample('alpha', dist.Gamma(a_alpha, b_alpha))
+
+    # tau (CPU so Gamma sampling avoids MPS op)
+    a_tau = pyro.param('a_tau', torch.tensor(2.0, device=self.device), constraint=constraints.positive)
+    b_tau = pyro.param('b_tau', torch.tensor(2.0, device=self.device), constraint=constraints.positive)
+    pyro.sample('tau', dist.Gamma(a_tau, b_tau))
+
+    # s: mean-field (amortization-free)
+    # store params with deterministic shapes and dtype float32
+    s_loc = pyro.param('s_loc', torch.zeros(self.K2, T, device=self.device))
+    s_rho = pyro.param('s_rho', torch.full((self.K2, T), -2.0, device=self.device))
+    s_scale = F.softplus(s_rho) + 1e-6  # ensure strictly positive
+
+    # sample s under time plate; note shapes: loc.T -> (T,2K)
+    with pyro.plate('time', T):
+      pyro.sample('s', dist.Normal(s_loc.T, s_scale.T).to_event(1))
+
+  def fit(self, X_complex, steps=400, lr=1e-3):
+    pyro.clear_param_store()
+    X_tilde = stack_complex(X_complex).to(self.device)
+    svi = SVI(self.model, self.guide, ClippedAdam({'lr': 5e-3, 'betas': (0.9, 0.999), 'clip_norm': 10.0}), loss=Trace_ELBO())
+    losses = []
+    for i in range(steps):
+      loss = svi.step(X_tilde)
+      losses.append(loss)
+      if (i % 50) == 0:
+        print(f"step {i:4d} loss {loss:.3e}")
+    return pyro.get_param_store(), losses
+```
+
+Usage: build $\mathbf A$ on a candidate grid, convert to Torch complex, run `PyroDOA.fit(X_complex)`, then compute source power from `s_loc` and map to angles.
+
+---
+
+# A VAE perspective for DOA (optional) {#sec-vae background-color="#40666e"}
+
+## Amortized inference over snapshots
+
+We can treat per-snapshot sources $\mathbf s(t)$ as latent variables and learn an encoder $q_\phi(\mathbf s(t)\mid \mathbf x(t))$ alongside a decoder $p_\theta(\mathbf x(t)\mid \mathbf s(t))$ with fixed dictionary $\tilde{\mathbf A}$. This yields fast test-time inference and can share information via encoder weights.
+
+```{python}
+#| echo: true
+#| eval: true
+#| label: doa-vae
+
+import torch
+import torch.nn as nn
+import pyro
+import pyro.distributions as dist
+from pyro.infer import SVI, Trace_ELBO
+from pyro.optim import Adam
+
+class Encoder(nn.Module):
+  def __init__(self, M2, K2, hidden=128):
+    super().__init__()
+    self.net = nn.Sequential(
+      nn.Linear(M2, hidden), nn.ReLU(),
+      nn.Linear(hidden, hidden), nn.ReLU(),
+    )
+    self.mu = nn.Linear(hidden, K2)
+    self.rho = nn.Linear(hidden, K2)
+  def forward(self, x):  # x: (T,M2)
+    h = self.net(x)
+    return self.mu(h), self.rho(h)
+
+class DOA_VAE(nn.Module):
+  def __init__(self, Atilde):
+    super().__init__()
+    self.Atilde = Atilde  # (2M,2K) real
+    self.M2, self.K2 = Atilde.shape
+    self.encoder = Encoder(self.M2, self.K2)
+    self.log_tau = nn.Parameter(torch.tensor(0.0))
+
+  def model(self, Xtilde):
+    T = Xtilde.shape[0]
+    tau = pyro.sample('tau', dist.LogNormal(self.log_tau, 0.1))
+    with pyro.plate('time', T):
+      s = pyro.sample('s', dist.Normal(torch.zeros(self.K2), torch.ones(self.K2)).to_event(1))
+      mean = s @ self.Atilde.T  # (T,M2)
+      pyro.sample('x', dist.Normal(mean, (1.0/tau).sqrt()).to_event(1), obs=Xtilde)
+
+  def guide(self, Xtilde):
+    T = Xtilde.shape[0]
+    mu, rho = self.encoder(Xtilde)
+    scale = torch.nn.functional.softplus(rho)
+    pyro.sample('tau', dist.LogNormal(self.log_tau, 0.1))
+    with pyro.plate('time', T):
+      pyro.sample('s', dist.Normal(mu, scale).to_event(1))
+
+def train_vae(A_complex, X_complex, steps=400, lr=1e-3, device=None):
+  if device is None:
+      'cuda' if torch.cuda.is_available() else 'cpu'
+  print(f"VAE using device: {device}")
+  # Perform complex->real on CPU then move to device
+  Atilde = complex_to_real_aug(A_complex.cpu()).to(device)
+  Xtilde = stack_complex(X_complex.cpu()).T.to(device)  # (T,2M)
+  vae = DOA_VAE(Atilde).to(device)
+  pyro.clear_param_store()
+  svi = SVI(vae.model, vae.guide, Adam({'lr': lr}), loss=Trace_ELBO())
+  for i in range(steps):
+    loss = svi.step(Xtilde)
+    if i % 50 == 0:
+      print(f"VAE step {i}: loss={loss:.2f}")
+  return vae
+```
+
+After training, use the encoder to get $\mu_t$ (approximate sources) and build a spectrum. The VAE amortizes inference and can be extended to learn off-grid decoders.
+
+# Tutorial: DOA Estimation with Variational Bayes {#sec-tutorial background-color="#40666e"}
+
+## Implementation
+
+```{python}
+#| echo: true
+#| label: doa-class
+#| output-location: column
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+class DOAEstimatorVB:
+    """
+    Variational Bayes DOA Estimator (complex-valued)
+
+    Grid-based sparse Bayesian learning with ARD priors.
+    """
+    def __init__(self, n_mics=8, n_angles=181, d=0.5):
+        self.M = n_mics
+        self.d = d
+        self.theta_grid = np.linspace(-90, 90, n_angles)
+        self.A_grid = self._compute_steering_matrix(self.theta_grid)
+
+    def _compute_steering_matrix(self, angles_deg):
+        angles_rad = np.deg2rad(angles_deg)
+        m = np.arange(self.M)[:, None]
+        phase_shifts = np.exp(1j * np.pi * self.d * m * np.sin(angles_rad))
+        return phase_shifts / np.sqrt(self.M)
+
+    def _compute_spatial_spectrum(self, Rxx, method='music', n_src_assumed=1):
+        spectrum = np.zeros(len(self.theta_grid))
+        if method == 'music':
+            # Eigen-decomposition
+            eigvals, eigvecs = np.linalg.eigh(Rxx)
+            idx = np.argsort(eigvals)[::-1]
+            E_n = eigvecs[:, idx[n_src_assumed:]]  # noise subspace
+            EnEnH = E_n @ E_n.conj().T
+            for i in range(len(self.theta_grid)):
+                a = self.A_grid[:, i:i+1]
+                denom = np.abs(a.conj().T @ EnEnH @ a).squeeze()
+                spectrum[i] = 1.0 / np.maximum(denom.real, 1e-12)
+        elif method == 'mvdr':
+            Rxx_reg = Rxx + 1e-6 * np.eye(self.M)
+            Rinv = np.linalg.inv(Rxx_reg)
+            for i in range(len(self.theta_grid)):
+                a = self.A_grid[:, i:i+1]
+                denom = (a.conj().T @ Rinv @ a).squeeze()
+                spectrum[i] = 1.0 / np.maximum(denom.real, 1e-12)
+        spectrum /= np.max(spectrum) if np.max(spectrum) > 0 else 1.0
+        return spectrum
+
+    def fit_vb(self, X, n_sources=4, n_iter=100, verbose=False):
+        """
+        Fit VB-ARD model on stacked snapshots X (M x T)
+        Returns dict with DOAs, spectrum, posterior stats
+        """
+        M, T = X.shape
+        # Candidate subset (coarse pruning for speed)
+        n_candidates = min(n_sources * 20, len(self.theta_grid))
+        candidate_idx = np.linspace(0, len(self.theta_grid) - 1, n_candidates, dtype=int)
+        A = self.A_grid[:, candidate_idx]  # (M x K)
+        K = A.shape[1]
+
+        # Hyperparameters (weak)
+        a0 = b0 = c0 = d0 = 1e-3
+
+        # Initialize variational parameters
+        m_s = np.zeros((K, T), dtype=complex)
+        # Shared covariance per snapshot
+        E_alpha = np.ones(K)
+        E_tau = 1.0
+
+        # Precompute Gram
+        AhA = A.conj().T @ A  # (K x K)
+        Ah = A.conj().T
+
+        for it in range(n_iter):
+            # Update Sigma_s (independent of t)
+            Sigma_s_inv = np.diag(E_alpha) + E_tau * AhA
+            # Numerical stability
+            Sigma_s = np.linalg.inv(Sigma_s_inv + 1e-9 * np.eye(K))
+
+            # Update means for all snapshots
+            m_s = (E_tau * Sigma_s @ Ah @ X).astype(complex)
+
+            # Update ARD precisions (include covariance diag)
+            diag_Sigma = np.real(np.diag(Sigma_s))
+            a_alpha = a0 + T / 2.0
+            b_alpha = b0 + 0.5 * (np.sum(np.abs(m_s) ** 2, axis=1) + T * diag_Sigma)
+            E_alpha = a_alpha / b_alpha
+
+            # Update noise precision
+            recon = A @ m_s
+            resid = X - recon
+            tr_term = T * np.real(np.trace(A @ Sigma_s @ A.conj().T))
+            a_tau = c0 + M * T / 2.0
+            b_tau = d0 + 0.5 * (np.sum(np.abs(resid) ** 2) + tr_term)
+            E_tau = a_tau / b_tau
+
+            if verbose and (it % 10 == 0 or it == n_iter - 1):
+                active = np.sum(E_alpha < np.median(E_alpha))
+                print(f"Iter {it:3d} | E_tau={E_tau:.3e} | active~{active}")
+
+        # Extract DOAs via ARD activity (low precision => active)
+        active_mask = E_alpha < np.percentile(E_alpha, 25)
+        estimated_doas = self.theta_grid[candidate_idx[active_mask]]
+
+        # Build a spectrum over the full grid from source power
+        src_power = np.mean(np.abs(m_s) ** 2, axis=1)
+        spectrum = np.zeros(len(self.theta_grid))
+        for i, idx in enumerate(candidate_idx):
+            spectrum[idx] = src_power[i]
+        spectrum /= np.max(spectrum) if np.max(spectrum) > 0 else 1.0
+
+        return {
+            'doas': estimated_doas,
+            'spectrum': spectrum,
+            'source_signals': m_s,
+            'E_alpha': E_alpha,
+            'E_tau': E_tau,
+            'candidate_idx': candidate_idx,
+            'active_mask': active_mask,
+        }
+```
+
+## Synthetic data and estimation
+
+```{python}
+#| echo: true
+#| label: doa-data
+#| output-location: column
+
+np.random.seed(7)
+# Array and signal parameters
+M = 8
+T = 200
+fs = 8000
+f0 = 1000
+SNR_dB = 10
+true_doas = np.array([-30, 10, 45])
+Ktrue = len(true_doas)
+
+# Build estimator and true steering
+est = DOAEstimatorVB(n_mics=M, n_angles=361, d=0.5)
+A_true = est._compute_steering_matrix(true_doas)
+
+# Generate narrowband complex sources
+t = np.arange(T) / fs
+S = np.zeros((Ktrue, T), dtype=complex)
+S[0, :] = np.exp(2j * np.pi * f0 * t)
+S[1, :] = 0.8 * np.exp(2j * np.pi * f0 * t + 1j * np.pi/4)
+S[2, :] = 0.6 * np.exp(2j * np.pi * f0 * t + 1j * np.pi/2)
+# Mild amplitude modulation
+S *= (1 + 0.3 * np.random.randn(Ktrue, T))
+
+X_clean = A_true @ S
+# Add complex Gaussian noise
+sig_pow = np.mean(np.abs(X_clean) ** 2)
+noise_pow = sig_pow / (10 ** (SNR_dB / 10))
+noise = np.sqrt(noise_pow / 2) * (np.random.randn(M, T) + 1j * np.random.randn(M, T))
+X = X_clean + noise
+
+# Sample covariance
+Rxx = (X @ X.conj().T) / T
+```
+
+## VB estimation and classical baselines
+
+```{python}
+#| echo: true
+#| label: doa-fit
+#| output-location: column
+
+res_vb = est.fit_vb(X, n_sources=6, n_iter=120, verbose=True)
+
+# Classical spectra
+spec_music = est._compute_spatial_spectrum(Rxx, method='music', n_src_assumed=Ktrue)
+spec_mvdr  = est._compute_spatial_spectrum(Rxx, method='mvdr')
+
+print("True DOAs:", true_doas)
+print("VB Estimated DOAs:", np.round(res_vb['doas'], 1))
+print("Noise precision (E[tau]):", f"{res_vb['E_tau']:.2e}")
+```
+
+## Visualizations
+
+```{python}
+#| echo: true
+#| label: doa-plots
+#| fig-cap: "DOA: MUSIC vs MVDR vs Variational Bayes"
+#| fig-asp: 1
+#| output-location: column
+
+fig, axes = plt.subplots(3, 1, figsize=(12, 10))
+# Spectra
+axes[0].plot(est.theta_grid, spec_music, label='MUSIC', lw=2)
+axes[0].plot(est.theta_grid, spec_mvdr, label='MVDR', lw=2, alpha=0.8)
+axes[0].plot(est.theta_grid, res_vb['spectrum'], label='VB (ARD)', lw=2, ls='--')
+try:
+  axes[0].plot(est.theta_grid, spectrum_pyro, label='Pyro SVI', lw=2, alpha=0.85)
+except NameError:
+  pass
+try:
+  axes[0].scatter(doas_pyro, np.ones_like(doas_pyro), marker='^', color='purple', s=70, label='Pyro DOAs')
+except NameError:
+  pass
+for doa in true_doas:
+    axes[0].axvline(doa, color='r', ls=':', lw=2, alpha=0.7)
+axes[0].set_title('Spatial Spectra Comparison')
+axes[0].set_xlabel('Angle (deg)'); axes[0].set_ylabel('Normalized')
+axes[0].legend(); axes[0].grid(True, alpha=0.3); axes[0].set_xlim([-90, 90])
+
+# ARD precisions
+axes[1].stem(res_vb['E_alpha'], basefmt=' ')
+axes[1].set_yscale('log')
+axes[1].set_title('Posterior ARD Precisions E[alpha] (lower => more active)')
+axes[1].set_xlabel('Candidate index'); axes[1].set_ylabel('Precision (log)')
+axes[1].grid(True, alpha=0.3)
+
+# Example source magnitudes (first 100 samples)
+active_idx = np.where(res_vb['active_mask'])[0]
+for i, idx in enumerate(active_idx[:3]):
+    axes[2].plot(t[:100] * 1000, np.abs(res_vb['source_signals'][idx, :100]), label=f'Source {i+1}')
+axes[2].set_title('Estimated Source Magnitudes (first 100 samples)')
+axes[2].set_xlabel('Time (ms)'); axes[2].set_ylabel('Magnitude')
+axes[2].legend(); axes[2].grid(True, alpha=0.3)
+
+plt.tight_layout(); plt.show()
+```
+
+## (Optional) Pyro SVI results {.scrollable}
+
+```{python}
+#| echo: true
+#| eval: true
+#| label: doa-pyro-run
+
+import torch
+import pyro
+from scipy.signal import savgol_filter, find_peaks
+
+# Select best available device
+device ='cuda' if torch.cuda.is_available() else 'cpu'
+print(f"Using device: {device}")
+
+# Build tensors on CPU (complex ops), model handles device transfer internally
+A_torch = torch.tensor(est.A_grid[:, res_vb['candidate_idx']], dtype=torch.complex64)
+X_torch = torch.tensor(X, dtype=torch.complex64)
+
+pyro_doa = PyroDOA(A_torch, device=device)
+params, losses = pyro_doa.fit(X_torch, steps=10000, lr=5e-4)
+
+# Extract variational source means and build spectrum on grid indices learned
+s_loc = pyro.param('s_loc').detach().numpy()  # (2K, T)
+power = np.mean(s_loc**2, axis=1)
+K2 = power.shape[0]//2
+atom_power = power[:K2] + power[K2:]
+spectrum_pyro = np.zeros_like(res_vb['spectrum'])
+for i, idx in enumerate(res_vb['candidate_idx']):
+  spectrum_pyro[idx] = atom_power[i]
+spectrum_pyro /= spectrum_pyro.max() if spectrum_pyro.max()>0 else 1.0
+
+# Estimate DOAs from Pyro spectrum (pick top-K true if available)
+try:
+  k_pick = int(Ktrue)
+except NameError:
+  k_pick = 3
+
+n = spectrum_pyro.size
+win = max(7, int(0.05 * n))
+if win % 2 == 0:
+  win += 1
+if win >= n:
+  win = n - 1 if n % 2 == 0 else n - 2
+poly = 3 if win > 3 else 2
+spectrum_pyro_smooth = savgol_filter(spectrum_pyro, window_length=win, polyorder=min(poly, win-1))
+spectrum_pyro_smooth = np.clip(spectrum_pyro_smooth, 0.0, None)
+spectrum_pyro_smooth /= spectrum_pyro_smooth.max() if spectrum_pyro_smooth.max() > 0 else 1.0
+
+# Use the smoothed spectrum for DOA selection and plotting
+spectrum_pyro = spectrum_pyro_smooth
+
+# Peak picking with a minimum angular separation and prominence
+grid_step = float(abs(est.theta_grid[1] - est.theta_grid[0]))
+min_sep_deg = 3.0
+distance = max(1, int(round(min_sep_deg / grid_step)))
+peaks, props = find_peaks(spectrum_pyro, distance=distance, prominence=0.05)
+
+if peaks.size >= k_pick:
+  top_peaks = np.argsort(spectrum_pyro[peaks])[-k_pick:]
+  pyro_top_idx = peaks[top_peaks]
+else:
+  pyro_top_idx = np.argsort(spectrum_pyro)[-k_pick:]
+
+doas_pyro = np.sort(est.theta_grid[pyro_top_idx])
+print("Pyro Estimated DOAs:", np.round(doas_pyro, 1))
+
+print("True DOAs:", np.round(true_doas, 1))
+
+plt.figure(figsize=(10,3))
+plt.plot(est.theta_grid, spectrum_pyro, label='Pyro SVI', lw=2)
+for doa in true_doas:
+  plt.axvline(doa, color='r', ls=':', alpha=0.7)
+plt.legend(); plt.title('Pyro SVI DOA Spectrum'); plt.xlabel('Angle (deg)'); plt.ylabel('Norm'); plt.xlim([-90,90]); plt.grid(True, alpha=0.3)
+plt.show()
+```
+
+## Takeaways
+
+- VB-ARD provides automatic sparsity and implicit model-order selection.
+- It is competitive with MUSIC/MVDR at moderate SNRs and few snapshots, and more robust when $K$ is unknown.
+- Grid mismatch remains a key practical issue; off-grid refinements or continuous parameterizations can further improve accuracy.
+
+## References
+
+- MUSIC: R. O. Schmidt (1986), "Multiple emitter location and signal parameter estimation."
+- MVDR/Capon (1969), "High-resolution frequency-wavenumber spectrum analysis."
+- ARD/SBL: M. E. Tipping (2001), D. P. Wipf & B. D. Rao (2004–2007).
