@@ -6,11 +6,14 @@ readme = "README.md"
 requires-python = "==3.12.12"
 dependencies = [
     "gpytorch>=1.14.2",
+    "jupyter-cache>=1.0.1",
     "matplotlib>=3.10.7",
     "nbclient>=0.10.2",
     "nbformat>=5.10.4",
     "pyro-ppl>=1.9.1",
+    "pytorch-lightning>=2.5.5",
     "pyyaml>=6.0.3",
+    "seaborn>=0.13.2",
     "torch>=2.9.0",
     "torchaudio>=2.9.0",
     "torchvision>=0.24.0",

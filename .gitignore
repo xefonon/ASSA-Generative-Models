@@ -84,3 +84,6 @@ dmypy.json
 *.bak
 *.swp
 *.swo
+
+# data for demo
+data/
