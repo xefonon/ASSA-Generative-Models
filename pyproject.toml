@@ -6,6 +6,8 @@ readme = "README.md"
 requires-python = "==3.12.12"
 dependencies = [
     "gpytorch>=1.14.2",
+    "ipykernel>=7.1.0",
+    "jupyter>=1.1.1",
     "jupyter-cache>=1.0.1",
     "matplotlib>=3.10.7",
     "nbclient>=0.10.2",
