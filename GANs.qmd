@@ -1,0 +1,636 @@
+---
+title: Supervised learning methods - Generative models
+subtitle: Generative Adversarial Networks
+format: clean-revealjs
+author:
+  - name: Xenofon Karakonstantis
+    orcid: 0000-0001-6810-2028
+    email: xekr@demant.com
+    affiliations: Senior DSP & ML Engineer
+date: today
+bibliography: gan_ref.bib
+link-citations: true
+---
+
+## Generative Adversarial Networks (GANs)
+
+### Motivation: Why GANs?
+
+#### **Limitations of likelihood-based models**
+
+- VAEs: tractable likelihood $p_\theta(\mathbf{x}|\mathbf{z})$ but samples might not have the best quality due to variational approximation
+- Autoregressive models are nice but slow in generation (sequential)
+
+#### **GAN approach**
+
+- Learn an *implicit* generative model through adversarial training
+- Generator $G_\theta: \mathcal{Z} \to \mathcal{X}$ transforms simple noise to complex data
+
+$$
+\mathbf{x} = G_\theta(\mathbf{z}), \quad \mathbf{z} \sim p_z = \mathcal{N}(0, I)
+$$
+
+---
+
+## GAN Architecture
+
+![](./figs/simple_gan.png){fig-cap="GAN architecture: Generator produces samples, Discriminator distinguishes real from fake" fig-alt="Simple GAN architecture"}
+
+- Replace maximum likelihood with a discriminative objective
+
+   - Generator $G$ learns to fool discriminator
+   - Discriminator $D$ learns to distinguish real from generated samples
+   - Training converges when $D$ cannot distinguish (Nash equilibrium)
+
+
+::: aside
+Figure adapted from www.solulab.com
+:::
+
+---
+
+## GANs and "Minimax" Game
+
+#### **Objective function**
+
+$$
+\min_G \max_D \; V(D,G) = \mathbb{E}_{\mathbf{x}\sim p_{data}}[\log D(\mathbf{x})] + \mathbb{E}_{\mathbf{z}\sim p_z}[\log(1 - D(G(\mathbf{z})))]
+$$
+
+#### **Interpretation**
+
+- $D(\mathbf{x}) \in [0,1]$ is the probability that $\mathbf{x}$ is real
+- Discriminator maximizes for correct classification of real vs. fake
+- Generator minimizes for probability of discriminator being correct on fake samples
+
+## GANs and "Minimax" Game
+
+#### **Training alternates between**
+
+1. Update $D$: maximize $V(D,G)$ for fixed $G$
+2. Update $G$: minimize $V(D,G)$ for fixed $D$
+
+[@goodfellow2014generative]
+
+---
+
+## Optimal Discriminator Derivation {.smaller}
+
+For fixed $G$, the optimal discriminator $D^*$ maximises
+
+$$
+V(D,G) = \int_{\mathbf{x}} p_{data}(\mathbf{x})\log D(\mathbf{x}) + p_G(\mathbf{x})\log(1-D(\mathbf{x})) \, d\mathbf{x}
+$$
+
+Taking the functional derivative and setting to zero
+
+$$
+\frac{\delta V}{\delta D(\mathbf{x})} = \frac{p_{data}(\mathbf{x})}{D(\mathbf{x})} - \frac{p_G(\mathbf{x})}{1-D(\mathbf{x})} = 0
+$$
+
+Finally
+
+$$
+D^*(\mathbf{x}) = \frac{p_{data}(\mathbf{x})}{p_{data}(\mathbf{x}) + p_G(\mathbf{x})}
+$$
+
+- Optimal discriminator "encodes" the density ratio between real and generated distributions.
+
+---
+
+## Generator Objective is the JS Divergence {.smaller}
+
+Substituting $D^*$ into the value function
+
+$$
+\begin{align}
+V(D^*,G) &= \mathbb{E}_{\mathbf{x}\sim p_{data}}\left[\log \frac{p_{data}(\mathbf{x})}{p_{data}(\mathbf{x}) + p_G(\mathbf{x})}\right] + \mathbb{E}_{\mathbf{x}\sim p_G}\left[\log \frac{p_G(\mathbf{x})}{p_{data}(\mathbf{x}) + p_G(\mathbf{x})}\right] \\
+&= \text{KL}\left(p_{data} \,\|\, \frac{p_{data}+p_G}{2}\right) + \text{KL}\left(p_G \,\|\, \frac{p_{data}+p_G}{2}\right) - \log 4 \\
+&= 2 \cdot \text{JS}(p_{data} \| p_G) - \log 4
+\end{align}
+$$
+
+#### **Jensen-Shannon divergence**
+
+$$
+\text{JS}(p \| q) = \frac{1}{2}\text{KL}\left(p \,\|\, \frac{p+q}{2}\right) + \frac{1}{2}\text{KL}\left(q \,\|\, \frac{p+q}{2}\right)
+$$
+
+- At equilibrium, GAN training minimises JS divergence. 
+- Ideally $p_G = p_{data}$ with $D^*(\mathbf{x}) = \frac{1}{2}$ everywhere.
+
+---
+
+## Training Instabilities
+
+### Vanishing Gradients
+
+- When $D$ is optimal early in training, gradients for $G$ vanish.
+
+If $p_G$ and $p_{data}$ have disjoint support (common early in training),
+
+$$
+D^*(\mathbf{x}) = \begin{cases} 1 & \text{if } \mathbf{x} \in \text{supp}(p_{data}) \\ 0 & \text{if } \mathbf{x} \in \text{supp}(p_G) \end{cases},
+$$
+
+Then $\log(1-D^*(G(\mathbf{z}))) \approx 0$ which leads to vanishing gradients for $G$.
+
+## Training Instabilities
+
+### **Non-saturating alternative**
+
+Instead of minimising $\mathbb{E}_{\mathbf{z}}[\log(1-D(G(\mathbf{z})))]$, maximise
+
+$$
+\mathcal{L}_G = \mathbb{E}_{\mathbf{z}\sim p_z}[\log D(G(\mathbf{z}))]
+$$
+
+- Same fixed point (both maximized when $D(G(\mathbf{z})) = \frac{1}{2}$)
+- Provides stronger gradients when $D$ is confident
+- No longer minimises JS divergence, but KL$(p_G \| p_{data})$
+
+---
+
+## Wasserstein GAN
+
+### Just a Better Loss Function
+
+#### **Earth-Mover (Wasserstein-1) distance**
+
+$$
+W_1(p_{data}, p_G) = \inf_{\gamma \in \Pi(p_{data}, p_G)} \mathbb{E}_{(\mathbf{x},\mathbf{y})\sim\gamma} \|\mathbf{x} - \mathbf{y}\|
+$$
+
+where $\Pi(p_{data}, p_G)$ is the set of all joint distributions with marginals $p_{data}$ and $p_G$.
+
+## Wasserstein GAN
+
+#### **Kantorovich-Rubinstein duality**
+
+$$
+W_1(p_{data}, p_G) = \sup_{\|f\|_L \leq 1} \mathbb{E}_{\mathbf{x}\sim p_{data}}[f(\mathbf{x})] - \mathbb{E}_{\mathbf{x}\sim p_G}[f(\mathbf{x})]
+$$
+
+where $\|f\|_L \leq 1$ means $f$ is 1-Lipschitz continuous.^[@arjovsky2017wasserstein]
+
+::: aside
+A 1‑Lipschitz function means that if you nudge the input a little, the output moves by at most the same amount—no sudden jumps or spikes. (Formally $\|f(x) − f(y)\| \le \|x − y\|$).
+:::
+
+---
+
+## WGAN Training Objective {.smaller}
+
+#### **Practical formulation**
+
+$$
+\min_G \max_{D \in \mathcal{D}} \; \mathbb{E}_{\mathbf{x}\sim p_{data}}[D(\mathbf{x})] - \mathbb{E}_{\mathbf{z}\sim p_z}[D(G(\mathbf{z}))]
+$$
+
+where $\mathcal{D}$ is the set of 1-Lipschitz functions.
+
+#### **Key differences from vanilla GAN**
+
+1. $D$ is now a **critic** (no sigmoid, outputs real values)
+2. Must enforce Lipschitz constraint on $D$
+3. Provides meaningful loss metric (approximates Wasserstein distance)
+
+#### Why is this good?
+
+- Continuous, differentiable loss even with disjoint supports
+- No mode collapse (in theory 🫥)
+- Loss (kinda-) correlates with sample quality
+- More stable training
+
+---
+
+## Enforcing Lipschitz Constraints
+
+#### **Main approaches**
+
+1. **Weight clipping** (original WGAN) $w \leftarrow \text{clip}(w, -c, c)$
+   - Simple but leads to optimization difficulties
+   - Biases weights toward extreme values
+
+2. **Gradient penalty** (WGAN-GP)[@gulrajani2017improved]
+   $$
+   \mathcal{L}_D = \mathbb{E}_{\tilde{\mathbf{x}}}[D(\tilde{\mathbf{x}})] - \mathbb{E}_{\mathbf{x}}[D(\mathbf{x})] + \lambda \mathbb{E}_{\hat{\mathbf{x}}}\left[(\|\nabla_{\hat{\mathbf{x}}} D(\hat{\mathbf{x}})\|_2 - 1)^2\right]
+   $$
+   where $\hat{\mathbf{x}} = \epsilon \mathbf{x} + (1-\epsilon)\tilde{\mathbf{x}}$ with $\epsilon \sim U[0,1]$
+
+## Enforcing Lipschitz Constraints
+
+#### **Main approaches**
+
+3. **Spectral normalization** (SN-GAN)[@miyato2018spectral]
+   - Normalize weights by their largest singular value
+      - $W_{SN} = W/\sigma(W)$
+   - Ensures $\|D\|_L \leq 1$ by constraining operator norm
+
+---
+
+## Comparison of GAN Loss Functions {.smaller}
+
+| Variant | Discriminator Loss | Generator Loss | Distance/Divergence | Key Property |
+|---------|-------------------|----------------|---------------------|--------------|
+| **Vanilla GAN** | $-\mathbb{E}[\log D(\mathbf{x})] - \mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | $-\mathbb{E}[\log D(G(\mathbf{z}))]$ | KL$(p_G \| p_{data})$ | Non-saturating |
+| **Minimax GAN** | $-\mathbb{E}[\log D(\mathbf{x})] - \mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | $\mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | JS$(p_{data} \| p_G)$ | Saturating gradients |
+| **LSGAN** | $\frac{1}{2}\mathbb{E}[(D(\mathbf{x})-1)^2 + D(G(\mathbf{z}))^2]$ | $\frac{1}{2}\mathbb{E}[(D(G(\mathbf{z}))-1)^2]$ | Pearson $\chi^2$ | Stable, no sigmoid |
+| **Hinge GAN** | $\mathbb{E}[\max(0,1-D(\mathbf{x}))] + \mathbb{E}[\max(0,1+D(G(\mathbf{z})))]$ | $-\mathbb{E}[D(G(\mathbf{z}))]$ | Margin-based | Used in BigGAN |
+| **WGAN-GP** | $\mathbb{E}[D(G(\mathbf{z}))] - \mathbb{E}[D(\mathbf{x})] + \lambda_{GP}$ | $-\mathbb{E}[D(G(\mathbf{z}))]$ | $W_1$ distance | Most stable |
+
+[@goodfellow2014generative; @mao2017least; @miyato2018spectral; @arjovsky2017wasserstein]
+
+---
+
+## Geometric Intuition: Why Wasserstein Works
+
+```{python}
+#| label: fig-gan-loss-geometry
+#| fig-cap: "Gradient behavior: WGAN provides smooth, informative gradients even when distributions are far apart, unlike JS divergence which saturates."
+#| echo: false
+import numpy as np
+import matplotlib.pyplot as plt
+
+# Simulate parameter space where distributions are separated
+x = np.linspace(-3, 3, 400)
+
+# JS divergence gradient (discontinuous when supports don't overlap)
+js_grad = np.where(np.abs(x) < 0.3, 1.0, 0.0) - 0.5
+js_grad += np.random.normal(0, 0.05, len(x))  # Add noise for realism
+
+# Wasserstein gradient (continuous, informative everywhere)
+wasser_grad = np.tanh(1.5 * x)
+
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 3.5))
+
+# Left plot: gradient comparison
+ax1.plot(x, js_grad, label="JS divergence", lw=2.5, color='#e74c3c')
+ax1.plot(x, wasser_grad, label="Wasserstein-1", lw=2.5, color='#3498db')
+ax1.axhline(0, color='gray', linestyle='--', alpha=0.3, lw=1)
+ax1.axvline(0, color='gray', linestyle='--', alpha=0.3, lw=1)
+ax1.set_xlabel("Parameter deviation Δθ", fontsize=11)
+ax1.set_ylabel("Gradient signal", fontsize=11)
+ax1.set_title("Gradient behavior during training", fontsize=12, fontweight='bold')
+ax1.legend(frameon=False, fontsize=10)
+ax1.grid(alpha=0.2)
+
+# Right plot: loss landscape
+theta = np.linspace(-3, 3, 400)
+js_loss = np.where(np.abs(theta) > 0.3, np.log(2), np.log(2) - 0.5 * np.abs(theta)**2)
+wasser_loss = np.abs(theta)
+
+ax2.plot(theta, js_loss, label="JS divergence", lw=2.5, color='#e74c3c')
+ax2.plot(theta, wasser_loss, label="Wasserstein-1", lw=2.5, color='#3498db')
+ax2.set_xlabel("Parameter deviation Δθ", fontsize=11)
+ax2.set_ylabel("Distance/Divergence", fontsize=11)
+ax2.set_title("Loss landscape comparison", fontsize=12, fontweight='bold')
+ax2.legend(frameon=False, fontsize=10)
+ax2.grid(alpha=0.2)
+
+plt.tight_layout()
+```
+
+- Wasserstein distance provides useful gradients even when $p_{data}$ and $p_G$ have disjoint supports.
+
+---
+
+## 1D GAN: Concrete Example {.smaller}
+
+#### Learn a bimodal Gaussian mixture in 1D
+
+$$
+p_{data}(x) = \frac{1}{2}\mathcal{N}(-2, 0.4^2) + \frac{1}{2}\mathcal{N}(2, 0.4^2)
+$$
+
+```{python}
+#| label: fig-gan-1d-toy
+#| fig-cap: "1D GAN training: Generator learns to match a bimodal target distribution. Shows convergence after ~2000 iterations."
+#| echo: false
+#| warning: false
+import torch
+import torch.nn as nn
+import torch.optim as optim
+import numpy as np
+import matplotlib.pyplot as plt
+
+torch.manual_seed(42)
+np.random.seed(42)
+
+def sample_real(n):
+    """Sample from bimodal target distribution"""
+    mask = np.random.rand(n) > 0.5
+    x = np.zeros(n)
+    x[mask] = np.random.normal(-2, 0.4, mask.sum())
+    x[~mask] = np.random.normal(2, 0.4, (~mask).sum())
+    return torch.tensor(x, dtype=torch.float32).unsqueeze(1)
+
+def sample_noise(n): 
+    return torch.randn(n, 1)
+
+# Generator: 1D → 32 → 32 → 1D
+G = nn.Sequential(
+    nn.Linear(1, 32), nn.LeakyReLU(0.2),
+    nn.Linear(32, 32), nn.LeakyReLU(0.2),
+    nn.Linear(32, 1)
+)
+
+# Discriminator: 1D → 32 → 32 → 1D → sigmoid
+D = nn.Sequential(
+    nn.Linear(1, 32), nn.LeakyReLU(0.2),
+    nn.Linear(32, 32), nn.LeakyReLU(0.2),
+    nn.Linear(32, 1), nn.Sigmoid()
+)
+
+opt_G = optim.Adam(G.parameters(), lr=1e-3, betas=(0.5, 0.999))
+opt_D = optim.Adam(D.parameters(), lr=1e-3, betas=(0.5, 0.999))
+bce = nn.BCELoss()
+
+# Training loop
+d_losses, g_losses = [], []
+for step in range(2000):
+    # Train discriminator
+    real = sample_real(64)
+    z = sample_noise(64)
+    fake = G(z).detach()
+    
+    d_real_loss = bce(D(real), torch.ones(64, 1))
+    d_fake_loss = bce(D(fake), torch.zeros(64, 1))
+    D_loss = d_real_loss + d_fake_loss
+    
+    opt_D.zero_grad()
+    D_loss.backward()
+    opt_D.step()
+    
+    # Train generator
+    z = sample_noise(64)
+    fake = G(z)
+    G_loss = bce(D(fake), torch.ones(64, 1))
+    
+    opt_G.zero_grad()
+    G_loss.backward()
+    opt_G.step()
+    
+    if step % 100 == 0:
+        d_losses.append(D_loss.item())
+        g_losses.append(G_loss.item())
+
+# Visualization
+fig, axes = plt.subplots(1, 2, figsize=(11, 3.5))
+
+# Left: distributions
+with torch.no_grad():
+    real_samples = sample_real(3000).numpy()
+    fake_samples = G(sample_noise(3000)).numpy()
+
+axes[0].hist(real_samples, bins=50, density=True, alpha=0.6, label="Real $p_{data}$", color='#2ecc71')
+axes[0].hist(fake_samples, bins=50, density=True, alpha=0.6, label="Generated $p_G$", color='#3498db')
+axes[0].set_xlabel("x", fontsize=11)
+axes[0].set_ylabel("Density", fontsize=11)
+axes[0].set_title("Learned Distribution (2000 steps)", fontsize=12, fontweight='bold')
+axes[0].legend(frameon=False, fontsize=10)
+axes[0].grid(alpha=0.2)
+
+# Right: loss curves
+steps = np.arange(0, 2000, 100)
+axes[1].plot(steps, d_losses, label="Discriminator loss", lw=2, color='#e74c3c')
+axes[1].plot(steps, g_losses, label="Generator loss", lw=2, color='#3498db')
+axes[1].set_xlabel("Training step", fontsize=11)
+axes[1].set_ylabel("Loss", fontsize=11)
+axes[1].set_title("Training Dynamics", fontsize=12, fontweight='bold')
+axes[1].legend(frameon=False, fontsize=10)
+axes[1].grid(alpha=0.2)
+
+plt.tight_layout()
+```
+
+- Generator can capture both modes of the bimodal distribution.
+
+## GPT Code for 1D GAN
+
+```{python}
+#| echo: true
+#| warning: false
+#| eval: false
+import torch
+import torch.nn as nn
+import torch.optim as optim
+import numpy as np
+import matplotlib.pyplot as plt
+
+torch.manual_seed(42)
+np.random.seed(42)
+
+def sample_real(n):
+    """Sample from bimodal target distribution"""
+    mask = np.random.rand(n) > 0.5
+    x = np.zeros(n)
+    x[mask] = np.random.normal(-2, 0.4, mask.sum())
+    x[~mask] = np.random.normal(2, 0.4, (~mask).sum())
+    return torch.tensor(x, dtype=torch.float32).unsqueeze(1)
+
+def sample_noise(n): 
+    return torch.randn(n, 1)
+
+# Generator: 1D → 32 → 32 → 1D
+G = nn.Sequential(
+    nn.Linear(1, 32), nn.LeakyReLU(0.2),
+    nn.Linear(32, 32), nn.LeakyReLU(0.2),
+    nn.Linear(32, 1)
+)
+
+# Discriminator: 1D → 32 → 32 → 1D → sigmoid
+D = nn.Sequential(
+    nn.Linear(1, 32), nn.LeakyReLU(0.2),
+    nn.Linear(32, 32), nn.LeakyReLU(0.2),
+    nn.Linear(32, 1), nn.Sigmoid()
+)
+
+opt_G = optim.Adam(G.parameters(), lr=1e-3, betas=(0.5, 0.999))
+opt_D = optim.Adam(D.parameters(), lr=1e-3, betas=(0.5, 0.999))
+bce = nn.BCELoss()
+
+# Training loop
+d_losses, g_losses = [], []
+for step in range(2000):
+    # Train discriminator
+    real = sample_real(64)
+    z = sample_noise(64)
+    fake = G(z).detach()
+    
+    d_real_loss = bce(D(real), torch.ones(64, 1))
+    d_fake_loss = bce(D(fake), torch.zeros(64, 1))
+    D_loss = d_real_loss + d_fake_loss
+    
+    opt_D.zero_grad()
+    D_loss.backward()
+    opt_D.step()
+    
+    # Train generator
+    z = sample_noise(64)
+    fake = G(z)
+    G_loss = bce(D(fake), torch.ones(64, 1))
+    
+    opt_G.zero_grad()
+    G_loss.backward()
+    opt_G.step()
+    
+    if step % 100 == 0:
+        d_losses.append(D_loss.item())
+        g_losses.append(G_loss.item())
+
+# Visualization
+fig, axes = plt.subplots(1, 2, figsize=(11, 3.5))
+
+# Left: distributions
+with torch.no_grad():
+    real_samples = sample_real(3000).numpy()
+    fake_samples = G(sample_noise(3000)).numpy()
+
+axes[0].hist(real_samples, bins=50, density=True, alpha=0.6, label="Real $p_{data}$", color='#2ecc71')
+axes[0].hist(fake_samples, bins=50, density=True, alpha=0.6, label="Generated $p_G$", color='#3498db')
+axes[0].set_xlabel("x", fontsize=11)
+axes[0].set_ylabel("Density", fontsize=11)
+axes[0].set_title("Learned Distribution (2000 steps)", fontsize=12, fontweight='bold')
+axes[0].legend(frameon=False, fontsize=10)
+axes[0].grid(alpha=0.2)
+
+# Right: loss curves
+steps = np.arange(0, 2000, 100)
+axes[1].plot(steps, d_losses, label="Discriminator loss", lw=2, color='#e74c3c')
+axes[1].plot(steps, g_losses, label="Generator loss", lw=2, color='#3498db')
+axes[1].set_xlabel("Training step", fontsize=11)
+axes[1].set_ylabel("Loss", fontsize=11)
+axes[1].set_title("Training Dynamics", fontsize=12, fontweight='bold')
+axes[1].legend(frameon=False, fontsize=10)
+axes[1].grid(alpha=0.2)
+
+plt.tight_layout()
+```
+
+---
+
+## Training Pathologies and Practical Solutions {.smaller}
+
+#### Why are GANs notoriously difficult to train?
+
+1. **Mode collapse:** $G$ maps many $\mathbf{z}$ values to few $\mathbf{x}$ values
+   - Cause: $G$ exploits weaknesses in $D$ rather than covering full distribution
+   - Solution: Unrolled optimization, minibatch discrimination
+
+2. **Oscillation/non-convergence:** Losses oscillate without settling
+   - Cause: Simultaneous gradient descent doesn't guarantee convergence in minimax games
+   - Solution: Two-timescale update rule (TTUR), different learning rates
+
+3. **Gradient explosion/vanishing**
+   - Cause: Deep networks, poor conditioning
+   - Solution: Spectral normalization, gradient penalties, batch normalization
+
+#### Best practices
+
+- Use WGAN-GP or SN-GAN for stability
+- Careful learning rate tuning ($\text{lr}_D > \text{lr}_G$ often helps)
+- Label smoothing: use $0.9$ instead of $1.0$ for real labels
+- Architecture matters: use residual connections, avoid pooling
+
+[@heusel2017gans]
+
+---
+
+## Conditional GANs (cGAN) {.smaller}
+
+- Extend vanilla GANs by conditioning on auxiliary information $\mathbf{y}$ (class labels, text, data, etc.)
+
+$$
+\min_G \max_D \; \mathbb{E}_{\mathbf{x},\mathbf{y}}[\log D(\mathbf{x}|\mathbf{y})] + \mathbb{E}_{\mathbf{z},\mathbf{y}}[\log(1-D(G(\mathbf{z}|\mathbf{y})|\mathbf{y}))]
+$$
+
+#### **Implementation:**
+
+- Concatenate condition to both generator input and discriminator input
+- Or use conditional batch normalization in $G$
+
+#### **Applications:**
+
+- Class-conditional image/audio generation
+- Domain translation/adaptation (e.g., piano sound to guitar sound)
+- Text-to-audio and text-to-image synthesis
+- Super-resolution, inpainting, etc.
+
+---
+
+## Evaluating GANs: Metrics
+
+- No likelihood to evaluate directly
+
+### Common metrics
+
+- Inception Score^[@salimans2016improved]
+
+- Frechet Audio Distance^[@kilgour2018fr]
+
+   - These require large pretrained models...
+
+- Kernel Embeddings (i.e., Maximum Mean Discrepancy)^[@gretton2012kernel]
+
+---
+
+## Takeaways
+
+#### - **GANs are implicit generative models** via adversarial training
+   - No explicit likelihood, but generate quite realistic samples
+
+#### - **Minimax game minimises JS divergence**
+   - Optimal discriminator provides density ratio
+   - Non-saturating loss provides better gradients
+
+#### - Wasserstein GANs are easier to train (properly) because of $W_1$ distance
+   - Gradients have mostly non-zero support
+   - Require enforcing Lipschitz constraint
+
+## Takeaways
+
+#### - Training GANs is not trivial but well-understood
+   - Mode collapse, instability, and gradient issues
+   - Many stabilisation techniques available
+
+#### - GANs remain influential in scientific literature despite rise of diffusion models
+   - Foundation for many modern generative approaches
+   - Excellent for conditional generation and domain translation
+
+---
+## GANs in Acoustics Applications {.smaller}
+
+#### **Music Source Separation/Speech Enhancement**
+
+- **SEGAN/MetricGAN+**: Initial studies of GANs for speech enhancement [@pascual2017segan; @fu2021metricgan]
+
+- **HiFi-GAN**: Speech enhancement GAN which uses several discriminators operating on various time/frequency resolutions [@kong2020hifi]
+
+- ICASSP/Interspeech URGENT Challenge^[https://urgent-challenge.com/]
+- Many, many more...
+
+#### **Sound Field Reconstruction & Room Acoustics:**
+
+- **PWD-GAN**: Plane-wave decomposition using a GAN reconstructs sound fields from sparse measurements, outperforms classical methods [@karakonstantis2023generative]
+
+- **IR-GAN**: Room impulse response generation conditioned on acoustic parameters for speech augmentation [@ratnarajah2020ir]
+
+- **Bandwidth Extension for RIRs with GANs**: Combine simulated acoustic wave propagation for training GANs for RIR reconstruction [@fernandez2023generative]
+
+## GANs in Acoustic Applications {.smaller}
+
+#### **Ocean & Underwater Acoustics:**
+
+- **GAN data augmentation**: GAN-based model for synthesising realistic underwater acoustic noise patterns to augment training data for marine vehicle detection and classification systems [@zhou2021generative]
+
+#### **Acoustic Metamaterial & Absorber Design:**
+
+- **CGAN for metamaterials**: Conditional GAN for inverse design of acoustic metamaterial unit cells for sound insulation, eliminating the need for expert-driven trial-and-error design [@gurbuz2021generative]
+
+---
+
+## References
+
+::: {#refs}
+:::

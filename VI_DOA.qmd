@@ -255,8 +255,8 @@ class PyroDOA:
     self.device = device
     # Perform complex->real conversion on CPU to avoid any device limitations, then move
     self.A_complex = A_complex  # keep on CPU
-    Atilde_cpu = complex_to_real_aug(self.A_complex.cpu())  # (2M,2K) float (CPU)
-    self.A = Atilde_cpu.to(device)
+    Atilde = complex_to_real_aug(self.A_complex)  # (2M,2K) float (CPU)
+    self.A = Atilde.to(device)
     self.M2, self.K2 = self.A.shape
     assert self.K2 % 2 == 0
 
@@ -357,13 +357,34 @@ class Encoder(nn.Module):
     super().__init__()
     self.net = nn.Sequential(
       nn.Linear(M2, hidden), nn.ReLU(),
-      nn.Linear(hidden, hidden), nn.ReLU(),
-    )
+      nn.Linear(M2, hidden), nn.ReLU(),
+      nn.Linear(M2, hidden), nn.ReLU(),
+      
+      )
     self.mu = nn.Linear(hidden, K2)
     self.rho = nn.Linear(hidden, K2)
   def forward(self, x):  # x: (T,M2)
     h = self.net(x)
     return self.mu(h), self.rho(h)
+
+class Decoder(nn.Module):
+  def __init__(self, K2, M2, Atilde=None, hidden=128, residual=True):
+    super().__init__()
+    self.M2, self.K2 = M2, K2
+    self.residual = residual and (Atilde is not None)
+    # NN path
+    self.mlp = nn.Sequential(
+      nn.Linear(K2, hidden), nn.ReLU(),
+      nn.Linear(hidden, hidden), nn.ReLU(),
+      nn.Linear(hidden, M2),
+    )
+    # Optional physics residual initialized from Atilde
+    if Atilde is not None:
+      self.lin = nn.Linear(K2, M2, bias=False)
+      with torch.no_grad():
+        self.lin.weight.copy_(Atilde.T)  # shape (M2, K2)
+    else:
+      self.lin = None
 
 class DOA_VAE(nn.Module):
   def __init__(self, Atilde):
@@ -508,7 +529,7 @@ class DOAEstimatorVB:
             b_tau = d0 + 0.5 * (np.sum(np.abs(resid) ** 2) + tr_term)
             E_tau = a_tau / b_tau
 
-            if verbose and (it % 10 == 0 or it == n_iter - 1):
+            if verbose and (it % 100 == 0 or it == n_iter - 1):
                 active = np.sum(E_alpha < np.median(E_alpha))
                 print(f"Iter {it:3d} | E_tau={E_tau:.3e} | active~{active}")
 
@@ -552,7 +573,7 @@ true_doas = np.array([-30, 10, 45])
 Ktrue = len(true_doas)
 
 # Build estimator and true steering
-est = DOAEstimatorVB(n_mics=M, n_angles=361, d=0.5)
+est = DOAEstimatorVB(n_mics=M, n_angles=500, d=0.5)
 A_true = est._compute_steering_matrix(true_doas)
 
 # Generate narrowband complex sources
@@ -582,7 +603,7 @@ Rxx = (X @ X.conj().T) / T
 #| label: doa-fit
 #| output-location: column
 
-res_vb = est.fit_vb(X, n_sources=6, n_iter=120, verbose=True)
+res_vb = est.fit_vb(X, n_sources=4, n_iter=2000, verbose=True)
 
 # Classical spectra
 spec_music = est._compute_spatial_spectrum(Rxx, method='music', n_src_assumed=Ktrue)
@@ -659,7 +680,7 @@ A_torch = torch.tensor(est.A_grid[:, res_vb['candidate_idx']], dtype=torch.compl
 X_torch = torch.tensor(X, dtype=torch.complex64)
 
 pyro_doa = PyroDOA(A_torch, device=device)
-params, losses = pyro_doa.fit(X_torch, steps=10000, lr=5e-4)
+params, losses = pyro_doa.fit(X_torch, steps=6000, lr=1e-2)
 
 # Extract variational source means and build spectrum on grid indices learned
 s_loc = pyro.param('s_loc').detach().numpy()  # (2K, T)
@@ -692,16 +713,33 @@ spectrum_pyro_smooth /= spectrum_pyro_smooth.max() if spectrum_pyro_smooth.max()
 spectrum_pyro = spectrum_pyro_smooth
 
 # Peak picking with a minimum angular separation and prominence
+# grid_step = float(abs(est.theta_grid[1] - est.theta_grid[0]))
+# min_sep_deg = 3.0
+# distance = max(1, int(round(min_sep_deg / grid_step)))
+# peaks, props = find_peaks(spectrum_pyro, distance=distance, prominence=0.05)
+
+# if peaks.size >= k_pick:
+#   top_peaks = np.argsort(spectrum_pyro[peaks])[-k_pick:]
+#   pyro_top_idx = peaks[top_peaks]
+# else:
+#   pyro_top_idx = np.argsort(spectrum_pyro)[-k_pick:]
+
+spectrum_pyro = spectrum_pyro_smooth
+
+# Simple peak picking (top-K with minimum angular separation)
 grid_step = float(abs(est.theta_grid[1] - est.theta_grid[0]))
-min_sep_deg = 3.0
+min_sep_deg = 3.0  # adjust if needed
 distance = max(1, int(round(min_sep_deg / grid_step)))
+
 peaks, props = find_peaks(spectrum_pyro, distance=distance, prominence=0.05)
 
 if peaks.size >= k_pick:
-  top_peaks = np.argsort(spectrum_pyro[peaks])[-k_pick:]
-  pyro_top_idx = peaks[top_peaks]
+    # pick the k highest peaks by height
+    top_peaks = np.argsort(spectrum_pyro[peaks])[-k_pick:]
+    pyro_top_idx = np.sort(peaks[top_peaks])
 else:
-  pyro_top_idx = np.argsort(spectrum_pyro)[-k_pick:]
+    # fallback: take top-K grid indices by value (may include non-local maxima)
+    pyro_top_idx = np.sort(np.argsort(spectrum_pyro)[-k_pick:])
 
 doas_pyro = np.sort(est.theta_grid[pyro_top_idx])
 print("Pyro Estimated DOAs:", np.round(doas_pyro, 1))

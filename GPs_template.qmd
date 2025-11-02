@@ -10,6 +10,14 @@ author:
 date: today
 bibliography: gp_refs.bib
 link-citations: true
+# format:
+#   ipynb: default
+# colab:
+#   gh-user: "xefonon"    # Your GitHub username
+#   gh-repo: "ASSA-Generative-Models"    # Your repository name
+#   gh-branch: "dev"      # Optional, defaults to "main"
+# filters:
+#   - colab
 ---
 
 ## Overview
