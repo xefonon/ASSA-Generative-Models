@@ -2,11 +2,17 @@
 title: Supervised learning methods - Generative models
 subtitle: Variational Inference and VAE's
 format: clean-revealjs
+title-slide-attributes:
+    data-background-image: figs/logo_without_leaf-1.png
+    data-background-size: 30%
+    data-background-position: bottom 70px right 100px
 author:
   - name: Xenofon Karakonstantis
-    orcid: 0000-0001-6810-2028
-    email: xekr@demant.com
-    affiliations: Senior DSP & ML Engineer
+    affiliations:
+      - name: Demant
+  - name: Samuel A. Verburg
+    affiliations:
+      - name: DTU Electro
 date: today
 bibliography: VI_ref.bib
 link-citations: true

@@ -2,13 +2,18 @@
 title: Supervised learning methods - Generative models
 subtitle: Generative Adversarial Networks
 format: clean-revealjs
+title-slide-attributes:
+    data-background-image: figs/logo_without_leaf-1.png
+    data-background-size: 30%
+    data-background-position: bottom 70px right 100px
 author:
   - name: Xenofon Karakonstantis
-    orcid: 0000-0001-6810-2028
-    email: xekr@demant.com
-    affiliations: Senior DSP & ML Engineer
-date: today
-bibliography: gan_ref.bib
+    affiliations:
+      - name: Demant
+  - name: Samuel A. Verburg
+    affiliations:
+      - name: DTU Electro
+bibliography: ganref.bib
 link-citations: true
 ---
 
@@ -233,8 +238,8 @@ where $\mathcal{D}$ is the set of 1-Lipschitz functions.
 
 | Variant | Discriminator Loss | Generator Loss | Distance/Divergence | Key Property |
 |---------|-------------------|----------------|---------------------|--------------|
-| **Vanilla GAN** | $-\mathbb{E}[\log D(\mathbf{x})] - \mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | $-\mathbb{E}[\log D(G(\mathbf{z}))]$ | KL$(p_G \| p_{data})$ | Non-saturating |
-| **Minimax GAN** | $-\mathbb{E}[\log D(\mathbf{x})] - \mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | $\mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | JS$(p_{data} \| p_G)$ | Saturating gradients |
+| **Vanilla GAN** | $-\mathbb{E}[\log D(\mathbf{x})] - \ \mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | $-\mathbb{E}[\log D(G(\mathbf{z}))]$ | KL$(p_G \| p_{data})$ | Non-saturating |
+| **Minimax GAN** | $-\mathbb{E}[\log D(\mathbf{x})] - \ \mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | $\mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | JS$(p_{data} \| p_G)$ | Saturating gradients |
 | **LSGAN** | $\frac{1}{2}\mathbb{E}[(D(\mathbf{x})-1)^2 + D(G(\mathbf{z}))^2]$ | $\frac{1}{2}\mathbb{E}[(D(G(\mathbf{z}))-1)^2]$ | Pearson $\chi^2$ | Stable, no sigmoid |
 | **Hinge GAN** | $\mathbb{E}[\max(0,1-D(\mathbf{x}))] + \mathbb{E}[\max(0,1+D(G(\mathbf{z})))]$ | $-\mathbb{E}[D(G(\mathbf{z}))]$ | Margin-based | Used in BigGAN |
 | **WGAN-GP** | $\mathbb{E}[D(G(\mathbf{z}))] - \mathbb{E}[D(\mathbf{x})] + \lambda_{GP}$ | $-\mathbb{E}[D(G(\mathbf{z}))]$ | $W_1$ distance | Most stable |
@@ -406,8 +411,8 @@ plt.tight_layout()
 
 - Generator can capture both modes of the bimodal distribution.
 
-## GPT Code for 1D GAN
-
+## Toy code for 1D GAN
+### Disclamer: I asked ChatGPT to create it.
 ```{python}
 #| echo: true
 #| warning: false

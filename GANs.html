@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.8.25">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+<meta name="author" content="Xenofon Karakonstantis">
+<meta name="author" content="Samuel A. Verburg">
+
+<title>Supervised learning methods - Generative models</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+/* CSS for citations */
+div.csl-bib-body { }
+div.csl-entry {
+  clear: both;
+  margin-bottom: 0em;
+}
+.hanging-indent div.csl-entry {
+  margin-left:2em;
+  text-indent:-2em;
+}
+div.csl-left-margin {
+  min-width:2em;
+  float:left;
+}
+div.csl-right-inline {
+  margin-left:2em;
+  padding-left:1em;
+}
+div.csl-indent {
+  margin-left: 2em;
+}</style>
+
+
+<script src="GANs_files/libs/clipboard/clipboard.min.js"></script>
+<script src="GANs_files/libs/quarto-html/quarto.js" type="module"></script>
+<script src="GANs_files/libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="GANs_files/libs/quarto-html/axe/axe-check.js" type="module"></script>
+<script src="GANs_files/libs/quarto-html/popper.min.js"></script>
+<script src="GANs_files/libs/quarto-html/tippy.umd.min.js"></script>
+<script src="GANs_files/libs/quarto-html/anchor.min.js"></script>
+<link href="GANs_files/libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="GANs_files/libs/quarto-html/quarto-syntax-highlighting-7b89279ff1a6dce999919e0e67d4d9ec.css" rel="stylesheet" id="quarto-text-highlighting-styles">
+<script src="GANs_files/libs/bootstrap/bootstrap.min.js"></script>
+<link href="GANs_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="GANs_files/libs/bootstrap/bootstrap-942ed5fa101082e6d1d3257f14fc93b9.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+</head>
+
+<body class="quarto-light">
+
+<div id="quarto-content" class="page-columns page-rows-contents page-layout-article">
+<div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+<div class="quarto-alternate-formats"><h2>Other Formats</h2><ul><li><a href="GANs.html"><i class="bi bi-file-slides"></i>RevealJS (clean)</a></li></ul></div></div>
+<main class="content page-columns page-full" id="quarto-document-content">
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">Supervised learning methods - Generative models</h1>
+<p class="subtitle lead">Generative Adversarial Networks</p>
+</div>
+
+
+<div class="quarto-title-meta-author">
+  <div class="quarto-title-meta-heading">Authors</div>
+  <div class="quarto-title-meta-heading">Affiliations</div>
+  
+    <div class="quarto-title-meta-contents">
+    <p class="author">Xenofon Karakonstantis </p>
+  </div>
+  <div class="quarto-title-meta-contents">
+        <p class="affiliation">
+            Demant
+          </p>
+      </div>
+    <div class="quarto-title-meta-contents">
+    <p class="author">Samuel A. Verburg </p>
+  </div>
+  <div class="quarto-title-meta-contents">
+        <p class="affiliation">
+            DTU Electro
+          </p>
+      </div>
+  </div>
+
+<div class="quarto-title-meta">
+
+      
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="generative-adversarial-networks-gans" class="level2">
+<h2 class="anchored" data-anchor-id="generative-adversarial-networks-gans">Generative Adversarial Networks (GANs)</h2>
+<section id="motivation-why-gans" class="level3">
+<h3 class="anchored" data-anchor-id="motivation-why-gans">Motivation: Why GANs?</h3>
+<section id="limitations-of-likelihood-based-models" class="level4">
+<h4 class="anchored" data-anchor-id="limitations-of-likelihood-based-models"><strong>Limitations of likelihood-based models</strong></h4>
+<ul>
+<li>VAEs: tractable likelihood <span class="math inline">\(p_\theta(\mathbf{x}|\mathbf{z})\)</span> but samples might not have the best quality due to variational approximation</li>
+<li>Autoregressive models are nice but slow in generation (sequential)</li>
+</ul>
+</section>
+<section id="gan-approach" class="level4">
+<h4 class="anchored" data-anchor-id="gan-approach"><strong>GAN approach</strong></h4>
+<ul>
+<li>Learn an <em>implicit</em> generative model through adversarial training</li>
+<li>Generator <span class="math inline">\(G_\theta: \mathcal{Z} \to \mathcal{X}\)</span> transforms simple noise to complex data</li>
+</ul>
+<p><span class="math display">\[
+\mathbf{x} = G_\theta(\mathbf{z}), \quad \mathbf{z} \sim p_z = \mathcal{N}(0, I)
+\]</span></p>
+<hr>
+</section>
+</section>
+</section>
+<section id="gan-architecture" class="level2 page-columns page-full">
+<h2 class="anchored" data-anchor-id="gan-architecture">GAN Architecture</h2>
+<p><img src="./figs/simple_gan.png" class="img-fluid" data-fig-cap="GAN architecture: Generator produces samples, Discriminator distinguishes real from fake" alt="Simple GAN architecture"></p>
+<ul>
+<li><p>Replace maximum likelihood with a discriminative objective</p>
+<ul>
+<li>Generator <span class="math inline">\(G\)</span> learns to fool discriminator</li>
+<li>Discriminator <span class="math inline">\(D\)</span> learns to distinguish real from generated samples</li>
+<li>Training converges when <span class="math inline">\(D\)</span> cannot distinguish (Nash equilibrium)</li>
+</ul></li>
+</ul>
+
+<div class="no-row-height column-margin column-container"><div class="margin-aside">
+<p>Figure adapted from www.solulab.com</p>
+</div></div><hr>
+</section>
+<section id="gans-and-minimax-game" class="level2">
+<h2 class="anchored" data-anchor-id="gans-and-minimax-game">GANs and “Minimax” Game</h2>
+<section id="objective-function" class="level4">
+<h4 class="anchored" data-anchor-id="objective-function"><strong>Objective function</strong></h4>
+<p><span class="math display">\[
+\min_G \max_D \; V(D,G) = \mathbb{E}_{\mathbf{x}\sim p_{data}}[\log D(\mathbf{x})] + \mathbb{E}_{\mathbf{z}\sim p_z}[\log(1 - D(G(\mathbf{z})))]
+\]</span></p>
+</section>
+<section id="interpretation" class="level4">
+<h4 class="anchored" data-anchor-id="interpretation"><strong>Interpretation</strong></h4>
+<ul>
+<li><span class="math inline">\(D(\mathbf{x}) \in [0,1]\)</span> is the probability that <span class="math inline">\(\mathbf{x}\)</span> is real</li>
+<li>Discriminator maximizes for correct classification of real vs.&nbsp;fake</li>
+<li>Generator minimizes for probability of discriminator being correct on fake samples</li>
+</ul>
+</section>
+</section>
+<section id="gans-and-minimax-game-1" class="level2">
+<h2 class="anchored" data-anchor-id="gans-and-minimax-game-1">GANs and “Minimax” Game</h2>
+<section id="training-alternates-between" class="level4">
+<h4 class="anchored" data-anchor-id="training-alternates-between"><strong>Training alternates between</strong></h4>
+<ol type="1">
+<li>Update <span class="math inline">\(D\)</span>: maximize <span class="math inline">\(V(D,G)\)</span> for fixed <span class="math inline">\(G\)</span></li>
+<li>Update <span class="math inline">\(G\)</span>: minimize <span class="math inline">\(V(D,G)\)</span> for fixed <span class="math inline">\(D\)</span></li>
+</ol>
+<p><span class="citation" data-cites="goodfellow2014generative">(<a href="#ref-goodfellow2014generative" role="doc-biblioref">Goodfellow et al. 2014</a>)</span></p>
+<hr>
+</section>
+</section>
+<section id="optimal-discriminator-derivation" class="level2 smaller">
+<h2 class="smaller anchored" data-anchor-id="optimal-discriminator-derivation">Optimal Discriminator Derivation</h2>
+<p>For fixed <span class="math inline">\(G\)</span>, the optimal discriminator <span class="math inline">\(D^*\)</span> maximises</p>
+<p><span class="math display">\[
+V(D,G) = \int_{\mathbf{x}} p_{data}(\mathbf{x})\log D(\mathbf{x}) + p_G(\mathbf{x})\log(1-D(\mathbf{x})) \, d\mathbf{x}
+\]</span></p>
+<p>Taking the functional derivative and setting to zero</p>
+<p><span class="math display">\[
+\frac{\delta V}{\delta D(\mathbf{x})} = \frac{p_{data}(\mathbf{x})}{D(\mathbf{x})} - \frac{p_G(\mathbf{x})}{1-D(\mathbf{x})} = 0
+\]</span></p>
+<p>Finally</p>
+<p><span class="math display">\[
+D^*(\mathbf{x}) = \frac{p_{data}(\mathbf{x})}{p_{data}(\mathbf{x}) + p_G(\mathbf{x})}
+\]</span></p>
+<ul>
+<li>Optimal discriminator “encodes” the density ratio between real and generated distributions.</li>
+</ul>
+<hr>
+</section>
+<section id="generator-objective-is-the-js-divergence" class="level2 smaller">
+<h2 class="smaller anchored" data-anchor-id="generator-objective-is-the-js-divergence">Generator Objective is the JS Divergence</h2>
+<p>Substituting <span class="math inline">\(D^*\)</span> into the value function</p>
+<p><span class="math display">\[
+\begin{align}
+V(D^*,G) &amp;= \mathbb{E}_{\mathbf{x}\sim p_{data}}\left[\log \frac{p_{data}(\mathbf{x})}{p_{data}(\mathbf{x}) + p_G(\mathbf{x})}\right] + \mathbb{E}_{\mathbf{x}\sim p_G}\left[\log \frac{p_G(\mathbf{x})}{p_{data}(\mathbf{x}) + p_G(\mathbf{x})}\right] \\
+&amp;= \text{KL}\left(p_{data} \,\|\, \frac{p_{data}+p_G}{2}\right) + \text{KL}\left(p_G \,\|\, \frac{p_{data}+p_G}{2}\right) - \log 4 \\
+&amp;= 2 \cdot \text{JS}(p_{data} \| p_G) - \log 4
+\end{align}
+\]</span></p>
+<section id="jensen-shannon-divergence" class="level4">
+<h4 class="anchored" data-anchor-id="jensen-shannon-divergence"><strong>Jensen-Shannon divergence</strong></h4>
+<p><span class="math display">\[
+\text{JS}(p \| q) = \frac{1}{2}\text{KL}\left(p \,\|\, \frac{p+q}{2}\right) + \frac{1}{2}\text{KL}\left(q \,\|\, \frac{p+q}{2}\right)
+\]</span></p>
+<ul>
+<li>At equilibrium, GAN training minimises JS divergence.</li>
+<li>Ideally <span class="math inline">\(p_G = p_{data}\)</span> with <span class="math inline">\(D^*(\mathbf{x}) = \frac{1}{2}\)</span> everywhere.</li>
+</ul>
+<hr>
+</section>
+</section>
+<section id="training-instabilities" class="level2">
+<h2 class="anchored" data-anchor-id="training-instabilities">Training Instabilities</h2>
+<section id="vanishing-gradients" class="level3">
+<h3 class="anchored" data-anchor-id="vanishing-gradients">Vanishing Gradients</h3>
+<ul>
+<li>When <span class="math inline">\(D\)</span> is optimal early in training, gradients for <span class="math inline">\(G\)</span> vanish.</li>
+</ul>
+<p>If <span class="math inline">\(p_G\)</span> and <span class="math inline">\(p_{data}\)</span> have disjoint support (common early in training),</p>
+<p><span class="math display">\[
+D^*(\mathbf{x}) = \begin{cases} 1 &amp; \text{if } \mathbf{x} \in \text{supp}(p_{data}) \\ 0 &amp; \text{if } \mathbf{x} \in \text{supp}(p_G) \end{cases},
+\]</span></p>
+<p>Then <span class="math inline">\(\log(1-D^*(G(\mathbf{z}))) \approx 0\)</span> which leads to vanishing gradients for <span class="math inline">\(G\)</span>.</p>
+</section>
+</section>
+<section id="training-instabilities-1" class="level2">
+<h2 class="anchored" data-anchor-id="training-instabilities-1">Training Instabilities</h2>
+<section id="non-saturating-alternative" class="level3">
+<h3 class="anchored" data-anchor-id="non-saturating-alternative"><strong>Non-saturating alternative</strong></h3>
+<p>Instead of minimising <span class="math inline">\(\mathbb{E}_{\mathbf{z}}[\log(1-D(G(\mathbf{z})))]\)</span>, maximise</p>
+<p><span class="math display">\[
+\mathcal{L}_G = \mathbb{E}_{\mathbf{z}\sim p_z}[\log D(G(\mathbf{z}))]
+\]</span></p>
+<ul>
+<li>Same fixed point (both maximized when <span class="math inline">\(D(G(\mathbf{z})) = \frac{1}{2}\)</span>)</li>
+<li>Provides stronger gradients when <span class="math inline">\(D\)</span> is confident</li>
+<li>No longer minimises JS divergence, but KL<span class="math inline">\((p_G \| p_{data})\)</span></li>
+</ul>
+<hr>
+</section>
+</section>
+<section id="wasserstein-gan" class="level2">
+<h2 class="anchored" data-anchor-id="wasserstein-gan">Wasserstein GAN</h2>
+<section id="just-a-better-loss-function" class="level3">
+<h3 class="anchored" data-anchor-id="just-a-better-loss-function">Just a Better Loss Function</h3>
+<section id="earth-mover-wasserstein-1-distance" class="level4">
+<h4 class="anchored" data-anchor-id="earth-mover-wasserstein-1-distance"><strong>Earth-Mover (Wasserstein-1) distance</strong></h4>
+<p><span class="math display">\[
+W_1(p_{data}, p_G) = \inf_{\gamma \in \Pi(p_{data}, p_G)} \mathbb{E}_{(\mathbf{x},\mathbf{y})\sim\gamma} \|\mathbf{x} - \mathbf{y}\|
+\]</span></p>
+<p>where <span class="math inline">\(\Pi(p_{data}, p_G)\)</span> is the set of all joint distributions with marginals <span class="math inline">\(p_{data}\)</span> and <span class="math inline">\(p_G\)</span>.</p>
+</section>
+</section>
+</section>
+<section id="wasserstein-gan-1" class="level2 page-columns page-full">
+<h2 class="anchored" data-anchor-id="wasserstein-gan-1">Wasserstein GAN</h2>
+<section id="kantorovich-rubinstein-duality" class="level4 page-columns page-full">
+<h4 class="anchored" data-anchor-id="kantorovich-rubinstein-duality"><strong>Kantorovich-Rubinstein duality</strong></h4>
+<p><span class="math display">\[
+W_1(p_{data}, p_G) = \sup_{\|f\|_L \leq 1} \mathbb{E}_{\mathbf{x}\sim p_{data}}[f(\mathbf{x})] - \mathbb{E}_{\mathbf{x}\sim p_G}[f(\mathbf{x})]
+\]</span></p>
+<p>where <span class="math inline">\(\|f\|_L \leq 1\)</span> means <span class="math inline">\(f\)</span> is 1-Lipschitz continuous.<a href="#fn1" class="footnote-ref" id="fnref1" role="doc-noteref"><sup>1</sup></a></p>
+
+<div class="no-row-height column-margin column-container"><div class="margin-aside">
+<p>A 1‑Lipschitz function means that if you nudge the input a little, the output moves by at most the same amount—no sudden jumps or spikes. (Formally <span class="math inline">\(\|f(x) − f(y)\| \le \|x − y\|\)</span>).</p>
+</div></div><hr>
+</section>
+</section>
+<section id="wgan-training-objective" class="level2 smaller">
+<h2 class="smaller anchored" data-anchor-id="wgan-training-objective">WGAN Training Objective</h2>
+<section id="practical-formulation" class="level4">
+<h4 class="anchored" data-anchor-id="practical-formulation"><strong>Practical formulation</strong></h4>
+<p><span class="math display">\[
+\min_G \max_{D \in \mathcal{D}} \; \mathbb{E}_{\mathbf{x}\sim p_{data}}[D(\mathbf{x})] - \mathbb{E}_{\mathbf{z}\sim p_z}[D(G(\mathbf{z}))]
+\]</span></p>
+<p>where <span class="math inline">\(\mathcal{D}\)</span> is the set of 1-Lipschitz functions.</p>
+</section>
+<section id="key-differences-from-vanilla-gan" class="level4">
+<h4 class="anchored" data-anchor-id="key-differences-from-vanilla-gan"><strong>Key differences from vanilla GAN</strong></h4>
+<ol type="1">
+<li><span class="math inline">\(D\)</span> is now a <strong>critic</strong> (no sigmoid, outputs real values)</li>
+<li>Must enforce Lipschitz constraint on <span class="math inline">\(D\)</span></li>
+<li>Provides meaningful loss metric (approximates Wasserstein distance)</li>
+</ol>
+</section>
+<section id="why-is-this-good" class="level4">
+<h4 class="anchored" data-anchor-id="why-is-this-good">Why is this good?</h4>
+<ul>
+<li>Continuous, differentiable loss even with disjoint supports</li>
+<li>No mode collapse (in theory 🫥)</li>
+<li>Loss (kinda-) correlates with sample quality</li>
+<li>More stable training</li>
+</ul>
+<hr>
+</section>
+</section>
+<section id="enforcing-lipschitz-constraints" class="level2">
+<h2 class="anchored" data-anchor-id="enforcing-lipschitz-constraints">Enforcing Lipschitz Constraints</h2>
+<section id="main-approaches" class="level4">
+<h4 class="anchored" data-anchor-id="main-approaches"><strong>Main approaches</strong></h4>
+<ol type="1">
+<li><strong>Weight clipping</strong> (original WGAN) <span class="math inline">\(w \leftarrow \text{clip}(w, -c, c)\)</span>
+<ul>
+<li>Simple but leads to optimization difficulties</li>
+<li>Biases weights toward extreme values</li>
+</ul></li>
+<li><strong>Gradient penalty</strong> (WGAN-GP)<span class="citation" data-cites="gulrajani2017improved">(<a href="#ref-gulrajani2017improved" role="doc-biblioref">Gulrajani et al. 2017</a>)</span> <span class="math display">\[
+\mathcal{L}_D = \mathbb{E}_{\tilde{\mathbf{x}}}[D(\tilde{\mathbf{x}})] - \mathbb{E}_{\mathbf{x}}[D(\mathbf{x})] + \lambda \mathbb{E}_{\hat{\mathbf{x}}}\left[(\|\nabla_{\hat{\mathbf{x}}} D(\hat{\mathbf{x}})\|_2 - 1)^2\right]
+\]</span> where <span class="math inline">\(\hat{\mathbf{x}} = \epsilon \mathbf{x} + (1-\epsilon)\tilde{\mathbf{x}}\)</span> with <span class="math inline">\(\epsilon \sim U[0,1]\)</span></li>
+</ol>
+</section>
+</section>
+<section id="enforcing-lipschitz-constraints-1" class="level2">
+<h2 class="anchored" data-anchor-id="enforcing-lipschitz-constraints-1">Enforcing Lipschitz Constraints</h2>
+<section id="main-approaches-1" class="level4">
+<h4 class="anchored" data-anchor-id="main-approaches-1"><strong>Main approaches</strong></h4>
+<ol start="3" type="1">
+<li><strong>Spectral normalization</strong> (SN-GAN)<span class="citation" data-cites="miyato2018spectral">(<a href="#ref-miyato2018spectral" role="doc-biblioref">Miyato et al. 2018</a>)</span>
+<ul>
+<li>Normalize weights by their largest singular value
+<ul>
+<li><span class="math inline">\(W_{SN} = W/\sigma(W)\)</span></li>
+</ul></li>
+<li>Ensures <span class="math inline">\(\|D\|_L \leq 1\)</span> by constraining operator norm</li>
+</ul></li>
+</ol>
+<hr>
+</section>
+</section>
+<section id="comparison-of-gan-loss-functions" class="level2 smaller">
+<h2 class="smaller anchored" data-anchor-id="comparison-of-gan-loss-functions">Comparison of GAN Loss Functions</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 11%">
+<col style="width: 24%">
+<col style="width: 20%">
+<col style="width: 26%">
+<col style="width: 17%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Variant</th>
+<th>Discriminator Loss</th>
+<th>Generator Loss</th>
+<th>Distance/Divergence</th>
+<th>Key Property</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Vanilla GAN</strong></td>
+<td><span class="math inline">\(-\mathbb{E}[\log D(\mathbf{x})] - \ \mathbb{E}[\log(1-D(G(\mathbf{z})))]\)</span></td>
+<td><span class="math inline">\(-\mathbb{E}[\log D(G(\mathbf{z}))]\)</span></td>
+<td>KL<span class="math inline">\((p_G \| p_{data})\)</span></td>
+<td>Non-saturating</td>
+</tr>
+<tr class="even">
+<td><strong>Minimax GAN</strong></td>
+<td><span class="math inline">\(-\mathbb{E}[\log D(\mathbf{x})] - \ \mathbb{E}[\log(1-D(G(\mathbf{z})))]\)</span></td>
+<td><span class="math inline">\(\mathbb{E}[\log(1-D(G(\mathbf{z})))]\)</span></td>
+<td>JS<span class="math inline">\((p_{data} \| p_G)\)</span></td>
+<td>Saturating gradients</td>
+</tr>
+<tr class="odd">
+<td><strong>LSGAN</strong></td>
+<td><span class="math inline">\(\frac{1}{2}\mathbb{E}[(D(\mathbf{x})-1)^2 + D(G(\mathbf{z}))^2]\)</span></td>
+<td><span class="math inline">\(\frac{1}{2}\mathbb{E}[(D(G(\mathbf{z}))-1)^2]\)</span></td>
+<td>Pearson <span class="math inline">\(\chi^2\)</span></td>
+<td>Stable, no sigmoid</td>
+</tr>
+<tr class="even">
+<td><strong>Hinge GAN</strong></td>
+<td><span class="math inline">\(\mathbb{E}[\max(0,1-D(\mathbf{x}))] + \mathbb{E}[\max(0,1+D(G(\mathbf{z})))]\)</span></td>
+<td><span class="math inline">\(-\mathbb{E}[D(G(\mathbf{z}))]\)</span></td>
+<td>Margin-based</td>
+<td>Used in BigGAN</td>
+</tr>
+<tr class="odd">
+<td><strong>WGAN-GP</strong></td>
+<td><span class="math inline">\(\mathbb{E}[D(G(\mathbf{z}))] - \mathbb{E}[D(\mathbf{x})] + \lambda_{GP}\)</span></td>
+<td><span class="math inline">\(-\mathbb{E}[D(G(\mathbf{z}))]\)</span></td>
+<td><span class="math inline">\(W_1\)</span> distance</td>
+<td>Most stable</td>
+</tr>
+</tbody>
+</table>
+<p><span class="citation" data-cites="goodfellow2014generative mao2017least miyato2018spectral arjovsky2017wasserstein">(<a href="#ref-goodfellow2014generative" role="doc-biblioref">Goodfellow et al. 2014</a>; <a href="#ref-mao2017least" role="doc-biblioref">Mao et al. 2017</a>; <a href="#ref-miyato2018spectral" role="doc-biblioref">Miyato et al. 2018</a>; <a href="#ref-arjovsky2017wasserstein" role="doc-biblioref">Arjovsky, Chintala, and Bottou 2017</a>)</span></p>
+<hr>
+</section>
+<section id="geometric-intuition-why-wasserstein-works" class="level2">
+<h2 class="anchored" data-anchor-id="geometric-intuition-why-wasserstein-works">Geometric Intuition: Why Wasserstein Works</h2>
+<div id="cell-fig-gan-loss-geometry" class="cell" data-execution_count="1">
+<div class="cell-output cell-output-display">
+<div id="fig-gan-loss-geometry" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-gan-loss-geometry-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="GANs_files/figure-html/fig-gan-loss-geometry-output-1.png" width="949" height="325" class="figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-gan-loss-geometry-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Gradient behavior: WGAN provides smooth, informative gradients even when distributions are far apart, unlike JS divergence which saturates.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<ul>
+<li>Wasserstein distance provides useful gradients even when <span class="math inline">\(p_{data}\)</span> and <span class="math inline">\(p_G\)</span> have disjoint supports.</li>
+</ul>
+<hr>
+</section>
+<section id="d-gan-concrete-example" class="level2 smaller">
+<h2 class="smaller anchored" data-anchor-id="d-gan-concrete-example">1D GAN: Concrete Example</h2>
+<section id="learn-a-bimodal-gaussian-mixture-in-1d" class="level4">
+<h4 class="anchored" data-anchor-id="learn-a-bimodal-gaussian-mixture-in-1d">Learn a bimodal Gaussian mixture in 1D</h4>
+<p><span class="math display">\[
+p_{data}(x) = \frac{1}{2}\mathcal{N}(-2, 0.4^2) + \frac{1}{2}\mathcal{N}(2, 0.4^2)
+\]</span></p>
+<div id="cell-fig-gan-1d-toy" class="cell" data-execution_count="2">
+<div class="cell-output cell-output-display">
+<div id="fig-gan-1d-toy" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-gan-1d-toy-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="GANs_files/figure-html/fig-gan-1d-toy-output-1.png" width="1045" height="325" class="figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-gan-1d-toy-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;2: 1D GAN training: Generator learns to match a bimodal target distribution. Shows convergence after ~2000 iterations.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+<ul>
+<li>Generator can capture both modes of the bimodal distribution.</li>
+</ul>
+</section>
+</section>
+<section id="gpt-code-for-1d-gan" class="level2">
+<h2 class="anchored" data-anchor-id="gpt-code-for-1d-gan">GPT Code for 1D GAN</h2>
+<div id="04370afb" class="cell" data-execution_count="3">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> torch</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> torch.nn <span class="im">as</span> nn</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> torch.optim <span class="im">as</span> optim</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> matplotlib.pyplot <span class="im">as</span> plt</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>torch.manual_seed(<span class="dv">42</span>)</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>np.random.seed(<span class="dv">42</span>)</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> sample_real(n):</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Sample from bimodal target distribution"""</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    mask <span class="op">=</span> np.random.rand(n) <span class="op">&gt;</span> <span class="fl">0.5</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    x <span class="op">=</span> np.zeros(n)</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    x[mask] <span class="op">=</span> np.random.normal(<span class="op">-</span><span class="dv">2</span>, <span class="fl">0.4</span>, mask.<span class="bu">sum</span>())</span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    x[<span class="op">~</span>mask] <span class="op">=</span> np.random.normal(<span class="dv">2</span>, <span class="fl">0.4</span>, (<span class="op">~</span>mask).<span class="bu">sum</span>())</span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> torch.tensor(x, dtype<span class="op">=</span>torch.float32).unsqueeze(<span class="dv">1</span>)</span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> sample_noise(n): </span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> torch.randn(n, <span class="dv">1</span>)</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a><span class="co"># Generator: 1D → 32 → 32 → 1D</span></span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>G <span class="op">=</span> nn.Sequential(</span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>    nn.Linear(<span class="dv">1</span>, <span class="dv">32</span>), nn.LeakyReLU(<span class="fl">0.2</span>),</span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>    nn.Linear(<span class="dv">32</span>, <span class="dv">32</span>), nn.LeakyReLU(<span class="fl">0.2</span>),</span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>    nn.Linear(<span class="dv">32</span>, <span class="dv">1</span>)</span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a><span class="co"># Discriminator: 1D → 32 → 32 → 1D → sigmoid</span></span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a>D <span class="op">=</span> nn.Sequential(</span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a>    nn.Linear(<span class="dv">1</span>, <span class="dv">32</span>), nn.LeakyReLU(<span class="fl">0.2</span>),</span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a>    nn.Linear(<span class="dv">32</span>, <span class="dv">32</span>), nn.LeakyReLU(<span class="fl">0.2</span>),</span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a>    nn.Linear(<span class="dv">32</span>, <span class="dv">1</span>), nn.Sigmoid()</span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a>opt_G <span class="op">=</span> optim.Adam(G.parameters(), lr<span class="op">=</span><span class="fl">1e-3</span>, betas<span class="op">=</span>(<span class="fl">0.5</span>, <span class="fl">0.999</span>))</span>
+<span id="cb1-36"><a href="#cb1-36" aria-hidden="true" tabindex="-1"></a>opt_D <span class="op">=</span> optim.Adam(D.parameters(), lr<span class="op">=</span><span class="fl">1e-3</span>, betas<span class="op">=</span>(<span class="fl">0.5</span>, <span class="fl">0.999</span>))</span>
+<span id="cb1-37"><a href="#cb1-37" aria-hidden="true" tabindex="-1"></a>bce <span class="op">=</span> nn.BCELoss()</span>
+<span id="cb1-38"><a href="#cb1-38" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-39"><a href="#cb1-39" aria-hidden="true" tabindex="-1"></a><span class="co"># Training loop</span></span>
+<span id="cb1-40"><a href="#cb1-40" aria-hidden="true" tabindex="-1"></a>d_losses, g_losses <span class="op">=</span> [], []</span>
+<span id="cb1-41"><a href="#cb1-41" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> step <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">2000</span>):</span>
+<span id="cb1-42"><a href="#cb1-42" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Train discriminator</span></span>
+<span id="cb1-43"><a href="#cb1-43" aria-hidden="true" tabindex="-1"></a>    real <span class="op">=</span> sample_real(<span class="dv">64</span>)</span>
+<span id="cb1-44"><a href="#cb1-44" aria-hidden="true" tabindex="-1"></a>    z <span class="op">=</span> sample_noise(<span class="dv">64</span>)</span>
+<span id="cb1-45"><a href="#cb1-45" aria-hidden="true" tabindex="-1"></a>    fake <span class="op">=</span> G(z).detach()</span>
+<span id="cb1-46"><a href="#cb1-46" aria-hidden="true" tabindex="-1"></a>    </span>
+<span id="cb1-47"><a href="#cb1-47" aria-hidden="true" tabindex="-1"></a>    d_real_loss <span class="op">=</span> bce(D(real), torch.ones(<span class="dv">64</span>, <span class="dv">1</span>))</span>
+<span id="cb1-48"><a href="#cb1-48" aria-hidden="true" tabindex="-1"></a>    d_fake_loss <span class="op">=</span> bce(D(fake), torch.zeros(<span class="dv">64</span>, <span class="dv">1</span>))</span>
+<span id="cb1-49"><a href="#cb1-49" aria-hidden="true" tabindex="-1"></a>    D_loss <span class="op">=</span> d_real_loss <span class="op">+</span> d_fake_loss</span>
+<span id="cb1-50"><a href="#cb1-50" aria-hidden="true" tabindex="-1"></a>    </span>
+<span id="cb1-51"><a href="#cb1-51" aria-hidden="true" tabindex="-1"></a>    opt_D.zero_grad()</span>
+<span id="cb1-52"><a href="#cb1-52" aria-hidden="true" tabindex="-1"></a>    D_loss.backward()</span>
+<span id="cb1-53"><a href="#cb1-53" aria-hidden="true" tabindex="-1"></a>    opt_D.step()</span>
+<span id="cb1-54"><a href="#cb1-54" aria-hidden="true" tabindex="-1"></a>    </span>
+<span id="cb1-55"><a href="#cb1-55" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Train generator</span></span>
+<span id="cb1-56"><a href="#cb1-56" aria-hidden="true" tabindex="-1"></a>    z <span class="op">=</span> sample_noise(<span class="dv">64</span>)</span>
+<span id="cb1-57"><a href="#cb1-57" aria-hidden="true" tabindex="-1"></a>    fake <span class="op">=</span> G(z)</span>
+<span id="cb1-58"><a href="#cb1-58" aria-hidden="true" tabindex="-1"></a>    G_loss <span class="op">=</span> bce(D(fake), torch.ones(<span class="dv">64</span>, <span class="dv">1</span>))</span>
+<span id="cb1-59"><a href="#cb1-59" aria-hidden="true" tabindex="-1"></a>    </span>
+<span id="cb1-60"><a href="#cb1-60" aria-hidden="true" tabindex="-1"></a>    opt_G.zero_grad()</span>
+<span id="cb1-61"><a href="#cb1-61" aria-hidden="true" tabindex="-1"></a>    G_loss.backward()</span>
+<span id="cb1-62"><a href="#cb1-62" aria-hidden="true" tabindex="-1"></a>    opt_G.step()</span>
+<span id="cb1-63"><a href="#cb1-63" aria-hidden="true" tabindex="-1"></a>    </span>
+<span id="cb1-64"><a href="#cb1-64" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> step <span class="op">%</span> <span class="dv">100</span> <span class="op">==</span> <span class="dv">0</span>:</span>
+<span id="cb1-65"><a href="#cb1-65" aria-hidden="true" tabindex="-1"></a>        d_losses.append(D_loss.item())</span>
+<span id="cb1-66"><a href="#cb1-66" aria-hidden="true" tabindex="-1"></a>        g_losses.append(G_loss.item())</span>
+<span id="cb1-67"><a href="#cb1-67" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-68"><a href="#cb1-68" aria-hidden="true" tabindex="-1"></a><span class="co"># Visualization</span></span>
+<span id="cb1-69"><a href="#cb1-69" aria-hidden="true" tabindex="-1"></a>fig, axes <span class="op">=</span> plt.subplots(<span class="dv">1</span>, <span class="dv">2</span>, figsize<span class="op">=</span>(<span class="dv">11</span>, <span class="fl">3.5</span>))</span>
+<span id="cb1-70"><a href="#cb1-70" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-71"><a href="#cb1-71" aria-hidden="true" tabindex="-1"></a><span class="co"># Left: distributions</span></span>
+<span id="cb1-72"><a href="#cb1-72" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> torch.no_grad():</span>
+<span id="cb1-73"><a href="#cb1-73" aria-hidden="true" tabindex="-1"></a>    real_samples <span class="op">=</span> sample_real(<span class="dv">3000</span>).numpy()</span>
+<span id="cb1-74"><a href="#cb1-74" aria-hidden="true" tabindex="-1"></a>    fake_samples <span class="op">=</span> G(sample_noise(<span class="dv">3000</span>)).numpy()</span>
+<span id="cb1-75"><a href="#cb1-75" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-76"><a href="#cb1-76" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>].hist(real_samples, bins<span class="op">=</span><span class="dv">50</span>, density<span class="op">=</span><span class="va">True</span>, alpha<span class="op">=</span><span class="fl">0.6</span>, label<span class="op">=</span><span class="st">"Real $p_</span><span class="sc">{data}</span><span class="st">$"</span>, color<span class="op">=</span><span class="st">'#2ecc71'</span>)</span>
+<span id="cb1-77"><a href="#cb1-77" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>].hist(fake_samples, bins<span class="op">=</span><span class="dv">50</span>, density<span class="op">=</span><span class="va">True</span>, alpha<span class="op">=</span><span class="fl">0.6</span>, label<span class="op">=</span><span class="st">"Generated $p_G$"</span>, color<span class="op">=</span><span class="st">'#3498db'</span>)</span>
+<span id="cb1-78"><a href="#cb1-78" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>].set_xlabel(<span class="st">"x"</span>, fontsize<span class="op">=</span><span class="dv">11</span>)</span>
+<span id="cb1-79"><a href="#cb1-79" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>].set_ylabel(<span class="st">"Density"</span>, fontsize<span class="op">=</span><span class="dv">11</span>)</span>
+<span id="cb1-80"><a href="#cb1-80" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>].set_title(<span class="st">"Learned Distribution (2000 steps)"</span>, fontsize<span class="op">=</span><span class="dv">12</span>, fontweight<span class="op">=</span><span class="st">'bold'</span>)</span>
+<span id="cb1-81"><a href="#cb1-81" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>].legend(frameon<span class="op">=</span><span class="va">False</span>, fontsize<span class="op">=</span><span class="dv">10</span>)</span>
+<span id="cb1-82"><a href="#cb1-82" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">0</span>].grid(alpha<span class="op">=</span><span class="fl">0.2</span>)</span>
+<span id="cb1-83"><a href="#cb1-83" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-84"><a href="#cb1-84" aria-hidden="true" tabindex="-1"></a><span class="co"># Right: loss curves</span></span>
+<span id="cb1-85"><a href="#cb1-85" aria-hidden="true" tabindex="-1"></a>steps <span class="op">=</span> np.arange(<span class="dv">0</span>, <span class="dv">2000</span>, <span class="dv">100</span>)</span>
+<span id="cb1-86"><a href="#cb1-86" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">1</span>].plot(steps, d_losses, label<span class="op">=</span><span class="st">"Discriminator loss"</span>, lw<span class="op">=</span><span class="dv">2</span>, color<span class="op">=</span><span class="st">'#e74c3c'</span>)</span>
+<span id="cb1-87"><a href="#cb1-87" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">1</span>].plot(steps, g_losses, label<span class="op">=</span><span class="st">"Generator loss"</span>, lw<span class="op">=</span><span class="dv">2</span>, color<span class="op">=</span><span class="st">'#3498db'</span>)</span>
+<span id="cb1-88"><a href="#cb1-88" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">1</span>].set_xlabel(<span class="st">"Training step"</span>, fontsize<span class="op">=</span><span class="dv">11</span>)</span>
+<span id="cb1-89"><a href="#cb1-89" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">1</span>].set_ylabel(<span class="st">"Loss"</span>, fontsize<span class="op">=</span><span class="dv">11</span>)</span>
+<span id="cb1-90"><a href="#cb1-90" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">1</span>].set_title(<span class="st">"Training Dynamics"</span>, fontsize<span class="op">=</span><span class="dv">12</span>, fontweight<span class="op">=</span><span class="st">'bold'</span>)</span>
+<span id="cb1-91"><a href="#cb1-91" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">1</span>].legend(frameon<span class="op">=</span><span class="va">False</span>, fontsize<span class="op">=</span><span class="dv">10</span>)</span>
+<span id="cb1-92"><a href="#cb1-92" aria-hidden="true" tabindex="-1"></a>axes[<span class="dv">1</span>].grid(alpha<span class="op">=</span><span class="fl">0.2</span>)</span>
+<span id="cb1-93"><a href="#cb1-93" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-94"><a href="#cb1-94" aria-hidden="true" tabindex="-1"></a>plt.tight_layout()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<hr>
+</section>
+<section id="training-pathologies-and-practical-solutions" class="level2 smaller">
+<h2 class="smaller anchored" data-anchor-id="training-pathologies-and-practical-solutions">Training Pathologies and Practical Solutions</h2>
+<section id="why-are-gans-notoriously-difficult-to-train" class="level4">
+<h4 class="anchored" data-anchor-id="why-are-gans-notoriously-difficult-to-train">Why are GANs notoriously difficult to train?</h4>
+<ol type="1">
+<li><strong>Mode collapse:</strong> <span class="math inline">\(G\)</span> maps many <span class="math inline">\(\mathbf{z}\)</span> values to few <span class="math inline">\(\mathbf{x}\)</span> values
+<ul>
+<li>Cause: <span class="math inline">\(G\)</span> exploits weaknesses in <span class="math inline">\(D\)</span> rather than covering full distribution</li>
+<li>Solution: Unrolled optimization, minibatch discrimination</li>
+</ul></li>
+<li><strong>Oscillation/non-convergence:</strong> Losses oscillate without settling
+<ul>
+<li>Cause: Simultaneous gradient descent doesn’t guarantee convergence in minimax games</li>
+<li>Solution: Two-timescale update rule (TTUR), different learning rates</li>
+</ul></li>
+<li><strong>Gradient explosion/vanishing</strong>
+<ul>
+<li>Cause: Deep networks, poor conditioning</li>
+<li>Solution: Spectral normalization, gradient penalties, batch normalization</li>
+</ul></li>
+</ol>
+</section>
+<section id="best-practices" class="level4">
+<h4 class="anchored" data-anchor-id="best-practices">Best practices</h4>
+<ul>
+<li>Use WGAN-GP or SN-GAN for stability</li>
+<li>Careful learning rate tuning (<span class="math inline">\(\text{lr}_D &gt; \text{lr}_G\)</span> often helps)</li>
+<li>Label smoothing: use <span class="math inline">\(0.9\)</span> instead of <span class="math inline">\(1.0\)</span> for real labels</li>
+<li>Architecture matters: use residual connections, avoid pooling</li>
+</ul>
+<p><span class="citation" data-cites="heusel2017gans">(<a href="#ref-heusel2017gans" role="doc-biblioref">Heusel et al. 2017</a>)</span></p>
+<hr>
+</section>
+</section>
+<section id="conditional-gans-cgan" class="level2 smaller">
+<h2 class="smaller anchored" data-anchor-id="conditional-gans-cgan">Conditional GANs (cGAN)</h2>
+<ul>
+<li>Extend vanilla GANs by conditioning on auxiliary information <span class="math inline">\(\mathbf{y}\)</span> (class labels, text, data, etc.)</li>
+</ul>
+<p><span class="math display">\[
+\min_G \max_D \; \mathbb{E}_{\mathbf{x},\mathbf{y}}[\log D(\mathbf{x}|\mathbf{y})] + \mathbb{E}_{\mathbf{z},\mathbf{y}}[\log(1-D(G(\mathbf{z}|\mathbf{y})|\mathbf{y}))]
+\]</span></p>
+<section id="implementation" class="level4">
+<h4 class="anchored" data-anchor-id="implementation"><strong>Implementation:</strong></h4>
+<ul>
+<li>Concatenate condition to both generator input and discriminator input</li>
+<li>Or use conditional batch normalization in <span class="math inline">\(G\)</span></li>
+</ul>
+</section>
+<section id="applications" class="level4">
+<h4 class="anchored" data-anchor-id="applications"><strong>Applications:</strong></h4>
+<ul>
+<li>Class-conditional image/audio generation</li>
+<li>Domain translation/adaptation (e.g., piano sound to guitar sound)</li>
+<li>Text-to-audio and text-to-image synthesis</li>
+<li>Super-resolution, inpainting, etc.</li>
+</ul>
+<hr>
+</section>
+</section>
+<section id="evaluating-gans-metrics" class="level2">
+<h2 class="anchored" data-anchor-id="evaluating-gans-metrics">Evaluating GANs: Metrics</h2>
+<ul>
+<li>No likelihood to evaluate directly</li>
+</ul>
+<section id="common-metrics" class="level3">
+<h3 class="anchored" data-anchor-id="common-metrics">Common metrics</h3>
+<ul>
+<li><p>Inception Score<a href="#fn2" class="footnote-ref" id="fnref2" role="doc-noteref"><sup>2</sup></a></p></li>
+<li><p>Frechet Audio Distance<a href="#fn3" class="footnote-ref" id="fnref3" role="doc-noteref"><sup>3</sup></a></p>
+<ul>
+<li>These require large pretrained models…</li>
+</ul></li>
+<li><p>Kernel Embeddings (i.e., Maximum Mean Discrepancy)<a href="#fn4" class="footnote-ref" id="fnref4" role="doc-noteref"><sup>4</sup></a></p></li>
+</ul>
+<hr>
+</section>
+</section>
+<section id="takeaways" class="level2">
+<h2 class="anchored" data-anchor-id="takeaways">Takeaways</h2>
+<section id="gans-are-implicit-generative-models-via-adversarial-training" class="level4">
+<h4 class="anchored" data-anchor-id="gans-are-implicit-generative-models-via-adversarial-training">- <strong>GANs are implicit generative models</strong> via adversarial training</h4>
+<ul>
+<li>No explicit likelihood, but generate quite realistic samples</li>
+</ul>
+</section>
+<section id="minimax-game-minimises-js-divergence" class="level4">
+<h4 class="anchored" data-anchor-id="minimax-game-minimises-js-divergence">- <strong>Minimax game minimises JS divergence</strong></h4>
+<ul>
+<li>Optimal discriminator provides density ratio</li>
+<li>Non-saturating loss provides better gradients</li>
+</ul>
+</section>
+<section id="wasserstein-gans-are-easier-to-train-properly-because-of-w_1-distance" class="level4">
+<h4 class="anchored" data-anchor-id="wasserstein-gans-are-easier-to-train-properly-because-of-w_1-distance">- Wasserstein GANs are easier to train (properly) because of <span class="math inline">\(W_1\)</span> distance</h4>
+<ul>
+<li>Gradients have mostly non-zero support</li>
+<li>Require enforcing Lipschitz constraint</li>
+</ul>
+</section>
+</section>
+<section id="takeaways-1" class="level2">
+<h2 class="anchored" data-anchor-id="takeaways-1">Takeaways</h2>
+<section id="training-gans-is-not-trivial-but-well-understood" class="level4">
+<h4 class="anchored" data-anchor-id="training-gans-is-not-trivial-but-well-understood">- Training GANs is not trivial but well-understood</h4>
+<ul>
+<li>Mode collapse, instability, and gradient issues</li>
+<li>Many stabilisation techniques available</li>
+</ul>
+</section>
+<section id="gans-remain-influential-in-scientific-literature-despite-rise-of-diffusion-models" class="level4">
+<h4 class="anchored" data-anchor-id="gans-remain-influential-in-scientific-literature-despite-rise-of-diffusion-models">- GANs remain influential in scientific literature despite rise of diffusion models</h4>
+<ul>
+<li>Foundation for many modern generative approaches</li>
+<li>Excellent for conditional generation and domain translation</li>
+</ul>
+<hr>
+</section>
+</section>
+<section id="gans-in-acoustics-applications" class="level2 smaller">
+<h2 class="smaller anchored" data-anchor-id="gans-in-acoustics-applications">GANs in Acoustics Applications</h2>
+<section id="music-source-separationspeech-enhancement" class="level4">
+<h4 class="anchored" data-anchor-id="music-source-separationspeech-enhancement"><strong>Music Source Separation/Speech Enhancement</strong></h4>
+<ul>
+<li><p><strong>SEGAN/MetricGAN+</strong>: Initial studies of GANs for speech enhancement <span class="citation" data-cites="pascual2017segan fu2021metricgan">(<a href="#ref-pascual2017segan" role="doc-biblioref">Pascual, Bonafonte, and Serra 2017</a>; <a href="#ref-fu2021metricgan" role="doc-biblioref">Fu et al. 2021</a>)</span></p></li>
+<li><p><strong>HiFi-GAN</strong>: Speech enhancement GAN which uses several discriminators operating on various time/frequency resolutions <span class="citation" data-cites="kong2020hifi">(<a href="#ref-kong2020hifi" role="doc-biblioref">Kong, Kim, and Bae 2020</a>)</span></p></li>
+<li><p>ICASSP/Interspeech URGENT Challenge<a href="#fn5" class="footnote-ref" id="fnref5" role="doc-noteref"><sup>5</sup></a></p></li>
+<li><p>Many, many more…</p></li>
+</ul>
+</section>
+<section id="sound-field-reconstruction-room-acoustics" class="level4">
+<h4 class="anchored" data-anchor-id="sound-field-reconstruction-room-acoustics"><strong>Sound Field Reconstruction &amp; Room Acoustics:</strong></h4>
+<ul>
+<li><p><strong>PWD-GAN</strong>: Plane-wave decomposition using a GAN reconstructs sound fields from sparse measurements, outperforms classical methods <span class="citation" data-cites="karakonstantis2023generative">(<a href="#ref-karakonstantis2023generative" role="doc-biblioref">Karakonstantis and Fernandez-Grande 2023</a>)</span></p></li>
+<li><p><strong>IR-GAN</strong>: Room impulse response generation conditioned on acoustic parameters for speech augmentation <span class="citation" data-cites="ratnarajah2020ir">(<a href="#ref-ratnarajah2020ir" role="doc-biblioref">Ratnarajah, Tang, and Manocha 2020</a>)</span></p></li>
+<li><p><strong>Bandwidth Extension for RIRs with GANs</strong>: Combine simulated acoustic wave propagation for training GANs for RIR reconstruction <span class="citation" data-cites="fernandez2023generative">(<a href="#ref-fernandez2023generative" role="doc-biblioref">Fernandez-Grande et al. 2023</a>)</span></p></li>
+</ul>
+</section>
+</section>
+<section id="gans-in-acoustic-applications" class="level2 smaller">
+<h2 class="smaller anchored" data-anchor-id="gans-in-acoustic-applications">GANs in Acoustic Applications</h2>
+<section id="ocean-underwater-acoustics" class="level4">
+<h4 class="anchored" data-anchor-id="ocean-underwater-acoustics"><strong>Ocean &amp; Underwater Acoustics:</strong></h4>
+<ul>
+<li><strong>GAN data augmentation</strong>: GAN-based model for synthesising realistic underwater acoustic noise patterns to augment training data for marine vehicle detection and classification systems <span class="citation" data-cites="zhou2021generative">(<a href="#ref-zhou2021generative" role="doc-biblioref">Zhou et al. 2021</a>)</span></li>
+</ul>
+</section>
+<section id="acoustic-metamaterial-absorber-design" class="level4">
+<h4 class="anchored" data-anchor-id="acoustic-metamaterial-absorber-design"><strong>Acoustic Metamaterial &amp; Absorber Design:</strong></h4>
+<ul>
+<li><strong>CGAN for metamaterials</strong>: Conditional GAN for inverse design of acoustic metamaterial unit cells for sound insulation, eliminating the need for expert-driven trial-and-error design <span class="citation" data-cites="gurbuz2021generative">(<a href="#ref-gurbuz2021generative" role="doc-biblioref">Gurbuz et al. 2021</a>)</span></li>
+</ul>
+<hr>
+</section>
+</section>
+<section id="references" class="level2">
+<h2 class="anchored" data-anchor-id="references">References</h2>
+<div id="refs" class="references csl-bib-body hanging-indent" data-entry-spacing="0" role="list">
+<div id="ref-arjovsky2017wasserstein" class="csl-entry" role="listitem">
+Arjovsky, Martin, Soumith Chintala, and Léon Bottou. 2017. <span>“Wasserstein GAN.”</span> In <em>ICML</em>.
+</div>
+<div id="ref-fernandez2023generative" class="csl-entry" role="listitem">
+Fernandez-Grande, Efren, Xenofon Karakonstantis, Diego Caviedes-Nozal, and Peter Gerstoft. 2023. <span>“Generative Models for Sound Field Reconstruction.”</span> <em>The Journal of the Acoustical Society of America</em> 153 (2): 1179–90.
+</div>
+<div id="ref-fu2021metricgan" class="csl-entry" role="listitem">
+Fu, Szu-Wei, Cheng Yu, Tsun-An Hsieh, Peter Plantinga, Mirco Ravanelli, Xugang Lu, and Yu Tsao. 2021. <span>“Metricgan+: An Improved Version of Metricgan for Speech Enhancement.”</span> <em>arXiv Preprint arXiv:2104.03538</em>.
+</div>
+<div id="ref-goodfellow2014generative" class="csl-entry" role="listitem">
+Goodfellow, Ian et al. 2014. <span>“Generative Adversarial Nets.”</span> In <em>NeurIPS</em>.
+</div>
+<div id="ref-gretton2012kernel" class="csl-entry" role="listitem">
+Gretton, Arthur, Karsten M Borgwardt, Malte J Rasch, Bernhard Scholkopf, and Alexander Smola. 2012. <span>“A Kernel Two-Sample Test.”</span> <em>The Journal of Machine Learning Research</em> 13 (1): 723–73.
+</div>
+<div id="ref-gulrajani2017improved" class="csl-entry" role="listitem">
+Gulrajani, Ishaan, Faruk Ahmed, Martin Arjovsky, Vincent Dumoulin, and Aaron Courville. 2017. <span>“Improved Training of Wasserstein GANs.”</span> <em>NeurIPS</em>.
+</div>
+<div id="ref-gurbuz2021generative" class="csl-entry" role="listitem">
+Gurbuz, Caglar, Felix Kronowetter, Christoph Dietz, Martin Eser, Jonas Schmid, and Steffen Marburg. 2021. <span>“Generative Adversarial Networks for the Design of Acoustic Metamaterials.”</span> <em>The Journal of the Acoustical Society of America</em> 149 (2): 1162–74.
+</div>
+<div id="ref-heusel2017gans" class="csl-entry" role="listitem">
+Heusel, Martin, Hubert Ramsauer, Thomas Unterthiner, Bernhard Nessler, and Sepp Hochreiter. 2017. <span>“GANs Trained by a Two Time-Scale Update Rule Converge to a Local Nash Equilibrium.”</span> In <em>NeurIPS</em>.
+</div>
+<div id="ref-karakonstantis2023generative" class="csl-entry" role="listitem">
+Karakonstantis, Xenofon, and Efren Fernandez-Grande. 2023. <span>“Generative Adversarial Networks with Physical Sound Field Priors.”</span> <em>The Journal of the Acoustical Society of America</em> 154 (2): 1226–38.
+</div>
+<div id="ref-kilgour2018fr" class="csl-entry" role="listitem">
+Kilgour, Kevin, Mauricio Zuluaga, Dominik Roblek, and Matthew Sharifi. 2018. <span>“Frechet Audio Distance: A Metric for Evaluating Music Enhancement Algorithms.”</span> <em>arXiv Preprint arXiv:1812.08466</em>.
+</div>
+<div id="ref-kong2020hifi" class="csl-entry" role="listitem">
+Kong, Jungil, Jaehyeon Kim, and Jaekyoung Bae. 2020. <span>“Hifi-Gan: Generative Adversarial Networks for Efficient and High Fidelity Speech Synthesis.”</span> <em>Advances in Neural Information Processing Systems</em> 33: 17022–33.
+</div>
+<div id="ref-mao2017least" class="csl-entry" role="listitem">
+Mao, Xudong et al. 2017. <span>“Least Squares Generative Adversarial Networks.”</span> <em>ICCV</em>.
+</div>
+<div id="ref-miyato2018spectral" class="csl-entry" role="listitem">
+Miyato, Takeru et al. 2018. <span>“Spectral Normalization for Generative Adversarial Networks.”</span> <em>ICLR</em>.
+</div>
+<div id="ref-pascual2017segan" class="csl-entry" role="listitem">
+Pascual, Santiago, Antonio Bonafonte, and Joan Serra. 2017. <span>“SEGAN: Speech Enhancement Generative Adversarial Network.”</span> <em>arXiv Preprint arXiv:1703.09452</em>.
+</div>
+<div id="ref-ratnarajah2020ir" class="csl-entry" role="listitem">
+Ratnarajah, Anton, Zhenyu Tang, and Dinesh Manocha. 2020. <span>“IR-GAN: Room Impulse Response Generator for Far-Field Speech Recognition.”</span> <em>arXiv Preprint arXiv:2010.13219</em>.
+</div>
+<div id="ref-salimans2016improved" class="csl-entry" role="listitem">
+Salimans, Tim, Ian Goodfellow, Wojciech Zaremba, Vicki Cheung, Alec Radford, and Xi Chen. 2016. <span>“Improved Techniques for Training Gans.”</span> <em>Advances in Neural Information Processing Systems</em> 29.
+</div>
+<div id="ref-zhou2021generative" class="csl-entry" role="listitem">
+Zhou, Mingzhang, Junfeng Wang, Xiao Feng, Haixin Sun, Jianghui Li, and Xiaoyan Kuai. 2021. <span>“On Generative-Adversarial-Network-Based Underwater Acoustic Noise Modeling.”</span> <em>IEEE Transactions on Vehicular Technology</em> 70 (9): 9555–59.
+</div>
+</div>
+</section>
+
+
+<div id="quarto-appendix" class="default"><section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes"><h2 class="anchored quarto-appendix-heading">Footnotes</h2>
+
+<ol>
+<li id="fn1"><p><span class="citation" data-cites="arjovsky2017wasserstein">Arjovsky, Chintala, and Bottou (<a href="#ref-arjovsky2017wasserstein" role="doc-biblioref">2017</a>)</span><a href="#fnref1" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn2"><p><span class="citation" data-cites="salimans2016improved">Salimans et al. (<a href="#ref-salimans2016improved" role="doc-biblioref">2016</a>)</span><a href="#fnref2" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn3"><p><span class="citation" data-cites="kilgour2018fr">Kilgour et al. (<a href="#ref-kilgour2018fr" role="doc-biblioref">2018</a>)</span><a href="#fnref3" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn4"><p><span class="citation" data-cites="gretton2012kernel">Gretton et al. (<a href="#ref-gretton2012kernel" role="doc-biblioref">2012</a>)</span><a href="#fnref4" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn5"><p>https://urgent-challenge.com/<a href="#fnref5" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+</ol>
+</section></div></main>
+<!-- /main column -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+</div> <!-- /content -->
+
+
+
+
+</body></html>

@@ -1,15 +1,22 @@
 ---
 title: Supervised learning methods - Generative models
-subtitle: Gaussian Processes in Acoustics
+subtitle: Non-parametric models​ (Gaussian Processes)
 format: clean-revealjs
+title-slide-attributes:
+    data-background-image: figs/logo_without_leaf-1.png
+    data-background-size: 30%
+    data-background-position: bottom 70px right 100px
 author:
   - name: Xenofon Karakonstantis
-    orcid: 0000-0001-6810-2028
-    email: xekr@demant.com
-    affiliations: Senior DSP & ML Engineer
-date: today
-bibliography: gp_refs.bib
+    affiliations:
+      - name: Demant
+  - name: Samuel A. Verburg
+    affiliations:
+      - name: DTU Electro
+bibliography: gprefs.bib
 link-citations: true
+
+
 # format:
 #   ipynb: default
 # colab:
@@ -417,7 +424,7 @@ plt.show()
 
 @caviedes2021gaussian
 
-### Key Properties
+### Properties
 
 ::::{.fragment}
 :::{.callout-tip}
@@ -973,10 +980,10 @@ plt.show()
 
 ## Sound Field Reconstruction
 
-**Observation:** The Bessel and Plane Wave kernels (physics-informed) capture the wave structure better than generic RBF kernels!
+**Observation:** The Bessel, Periodic RBF and Plane Wave kernels (physics-informed) capture the wave structure better than generic RBF kernels!
 
 
-**Key insight:** 
+#### **Some insight?** 
 
 - Low uncertainty near measurements (red x's)
 
@@ -986,21 +993,21 @@ plt.show()
 
 ## Summary & Key Takeaways
 
-1. **GPs are distributions over functions** - infinite-dimensional generalization of MVN
+- GPs are distributions over functions infinite-dimensional generalization of Multivariate Gaussians
 
-2. **The kernel is everything** - encodes prior assumptions about spatial structure
+- The kernel is kinda important - encodes prior assumptions about spatial structure
 
-3. **Physics-informed kernels** (Bessel, Plane Wave) outperform generic kernels (RBF)
+- Physics-informed kernels (Bessel, Plane Wave) outperform generic kernels (RBF) (except for periodic RBF)
 
-4. **Uncertainty quantification** - GPs naturally provide prediction uncertainty
+- Uncertainty quantification! GPs naturally provide prediction uncertainty
 
-5. **Hyperparameter optimization** - marginal likelihood provides principled model selection
+- Hyperparameter optimisation - marginal likelihood provides principled model selection
 
-6. **Scalability challenge** - Exact GPs are $\mathcal{O}(N^3)$. For $N > 5000$ (measurements), use approximate methods (sparse GPs, variational inference)
+- Not so scalable... Exact GPs are $\mathcal{O}(N^3)$. For $N > 5000$ (measurements), use approximate methods (sparse GPs, variational inference)
 
 ## Next Steps & Resources
 
-**Advanced topics:**
+#### **Advanced topics:**
 
 - Sparse GPs for large datasets
 
@@ -1008,9 +1015,7 @@ plt.show()
 
 - Deep kernel learning
 
-- Multi-output GPs for vector fields
-
-**Libraries:**
+#### **Python Libraries:**
 
 - [GPyTorch](https://gpytorch.ai/) - Modern, GPU-accelerated
 
@@ -1027,8 +1032,4 @@ plt.show()
 
 ## Thank You! Questions?
 
-Contact: xekr@demant.com
-
-Code: 
-
----
+#### **Next episode:** Neural generative models pt. 1 

@@ -1,8 +1,7 @@
-import math
 import torch
-import gpytorch
 import numpy as np
 import matplotlib.pyplot as plt
+
 
 def mat_stack_real_imag(mat):
     mat_stack = np.concatenate(
@@ -14,6 +13,7 @@ def mat_stack_real_imag(mat):
     )
     return mat_stack
 
+
 def torch_mat_stack_real_imag(mat: torch.Tensor) -> torch.Tensor:
     mat_stack = torch.cat(
         (
@@ -23,32 +23,45 @@ def torch_mat_stack_real_imag(mat: torch.Tensor) -> torch.Tensor:
         dim=0,
     )
     return mat_stack
-def create_2d_grid(n_pts_per_dim: int = 50)-> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+
+
+def create_2d_grid(
+    n_pts_per_dim: int = 50,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     x = torch.linspace(-5, 5, n_pts_per_dim)
     y = torch.linspace(-5, 5, n_pts_per_dim)
-    xx, yy = torch.meshgrid(x, y, indexing='ij')
+    xx, yy = torch.meshgrid(x, y, indexing="ij")
     grid_pts = torch.stack([xx.flatten(), yy.flatten()], dim=-1)
     return grid_pts, xx, yy
 
+
 # Helper function for plotting
-def plot_2d_field(xx: np.ndarray, yy: np.ndarray, field: np.ndarray, title: str = '2D Field', 
-                  ax: plt.Axes = None,
-                  cmap = "coolwarm") -> None:
+def plot_2d_field(
+    xx: np.ndarray,
+    yy: np.ndarray,
+    field: np.ndarray,
+    title: str = "2D Field",
+    ax: plt.Axes = None,
+    cmap="coolwarm",
+) -> None:
     """Plot a 2D field using contourf.
-     Args:
-         xx (np.ndarray): Meshgrid x-coordinates.
-         yy (np.ndarray): Meshgrid y-coordinates.
-         field (np.ndarray): 2D field values to plot.
-         title (str, optional): Title of the plot. Defaults to '2D Field'.
-     """
+    Args:
+        xx (np.ndarray): Meshgrid x-coordinates.
+        yy (np.ndarray): Meshgrid y-coordinates.
+        field (np.ndarray): 2D field values to plot.
+        title (str, optional): Title of the plot. Defaults to '2D Field'.
+    """
     if ax is None:
         fig, ax = plt.subplots(figsize=(6, 5))
-    contour = ax.tricontourf(xx.flatten(), yy.flatten(), field.flatten(), levels=50, cmap=cmap)
+    contour = ax.tricontourf(
+        xx.flatten(), yy.flatten(), field.flatten(), levels=50, cmap=cmap
+    )
     plt.colorbar(contour, ax=ax)
     ax.set_title(title)
-    ax.set_xlabel('X [m]')
-    ax.set_ylabel('Y [m]')
+    ax.set_xlabel("X [m]")
+    ax.set_ylabel("Y [m]")
     return ax
+
 
 def adjustSNR(sig: np.ndarray, snrdB: float = 40, td: bool = True) -> np.ndarray:
     """
@@ -62,7 +75,7 @@ def adjustSNR(sig: np.ndarray, snrdB: float = 40, td: bool = True) -> np.ndarray
         np.ndarray: Noisy signal with adjusted SNR.
     """
     sig = np.asarray(sig)
-    
+
     power_sig = np.mean(np.abs(sig) ** 2) if td else np.mean(np.abs(sig) ** 2) * 2
 
     snr_linear = 10 ** (snrdB / 10)
@@ -79,7 +92,10 @@ def adjustSNR(sig: np.ndarray, snrdB: float = 40, td: bool = True) -> np.ndarray
     noisy_sig = sig + noise
     return noisy_sig
 
-def plane_wave_field(grid: np.ndarray, k_vec: np.ndarray, omega: float, t: float = 0.) -> np.ndarray:
+
+def plane_wave_field(
+    grid: np.ndarray, k_vec: np.ndarray, omega: float, t: float = 0.0
+) -> np.ndarray:
     """
     Generate a plane wave field over a grid of points.
 
