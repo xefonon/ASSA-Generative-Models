@@ -1,0 +1,168 @@
+---
+title: Supervised learning methods - Generative models
+subtitle: Normalizing Flows
+format: clean-revealjs
+title-slide-attributes:
+    data-background-image: figs/logo_without_leaf-1.png
+    data-background-size: 30%
+    data-background-position: bottom 70px right 100px
+author:
+  - name: Xenofon Karakonstantis
+    affiliations:
+      - name: Demant
+  - name: Samuel A. Verburg
+    affiliations:
+      - name: DTU Electro
+date: today
+bibliography: flows_ref.bib
+link-citations: true
+---
+
+## Normalizing Flows
+
+Transform a simple distribution into a complex one through invertible mappings.
+
+$$
+\mathbf{z} \sim p_z(\mathbf{z}), \quad \mathbf{x} = f_\theta(\mathbf{z}), \quad f_\theta: \mathbb{R}^d \to \mathbb{R}^d \text{ invertible}
+$$
+
+#### **Change of variables formula**
+
+$$
+p_\theta(\mathbf{x}) = p_z(f_\theta^{-1}(\mathbf{x})) \left|\det \frac{\partial f_\theta^{-1}}{\partial \mathbf{x}}\right|
+$$
+
+## Normalizing Flows
+
+#### **Advantages over GANs/VAEs**
+
+- Exact likelihood computation (unlike GANs)
+- Exact sampling (unlike VAEs with approximate posterior)
+
+#### Cons?
+- Architectural constraints (must be invertible with tractable Jacobian)
+
+[@rezende2015variational; @dinh2016density]
+
+---
+
+## Composition of Flows {.smaller}
+
+#### **Chain multiple invertible transformations**
+
+![](figs/simple_flows.png){fig-cap="Representation of Normalizing Flows" fig-alt="Simple Normalizing Flows" .r-stretch fig-align="center" width=70%}
+
+$$
+\mathbf{x} = f_K \circ f_{K-1} \circ \cdots \circ f_1(\mathbf{z})
+$$
+
+#### **Log-likelihood decomposes nicely**
+
+$$
+\log p_\theta(\mathbf{x}) = \log p_z(\mathbf{z}_0) - \sum_{k=1}^K \log \left|\det \frac{\partial f_k}{\partial \mathbf{z}_{k-1}}\right|
+$$
+
+where $\mathbf{z}_0 = \mathbf{z}$, $\mathbf{z}_k = f_k(\mathbf{z}_{k-1})$, and $\mathbf{z}_K = \mathbf{x}$.
+
+- To train, maximize log-likelihood directly via gradient descent.
+
+
+---
+
+## Normalizing Flows Building Blocks {.smaller}
+
+### Coupling Layers
+
+#### **Affine coupling layer** (RealNVP)^[@dinh2016density]
+
+Split input $\mathbf{x} = [\mathbf{x}_A, \mathbf{x}_B]$
+
+$$
+\begin{align}
+\mathbf{y}_A &= \mathbf{x}_A \\
+\mathbf{y}_B &= \mathbf{x}_B \odot \exp(s(\mathbf{x}_A)) + t(\mathbf{x}_A)
+\end{align}
+$$
+
+- $s(\cdot), t(\cdot)$ are neural networks (scale and translation)
+- Jacobian is **triangular** so determinant is product of diagonal $\mathcal{O}(d)$
+- Inverse is trivial $\mathbf{x}_B = (\mathbf{y}_B - t(\mathbf{x}_A)) \odot \exp(-s(\mathbf{x}_A))$
+
+## Normalizing Flows Building Blocks {.smaller}
+
+### Coupling Layers
+
+#### **Glow improvements**^[@kingma2018glow]
+
+- Invertible $1×1$ convolutions for mixing channels
+- Actnorm (activation normalization) for stable training
+- Multi-scale architecture
+
+---
+
+## Common Flow Architectures
+
+| Architecture | Jacobian Cost | Expressiveness | Key Feature |
+|-------------|---------------|----------------|-------------|
+| **NICE** | $\mathcal{O}(d)$ | Moderate | Additive coupling, volume-preserving |
+| **RealNVP** | $\mathcal{O}(d)$ | Good | Affine coupling, checkerboard masks |
+| **Glow** | $\mathcal{O}(d)$ | Very good | 1×1 convolutions, multi-scale |
+| **MAF/IAF** | $\mathcal{O}(d^2)$ | High | Autoregressive, asymmetric generation/inference |
+| **Neural Spline Flows** | $\mathcal{O}(d)$ | Very high | Monotonic splines, more expressive |
+
+[@dinh2014nice; @dinh2016density; @kingma2018glow; @papamakarios2017masked; @durkan2019neural]
+
+---
+
+## Continuous Normalizing Flows (CNFs) {.smaller}
+
+These define transformation as an ODE instead of discrete layers. [@chen2018neural]
+
+$$
+\frac{d\mathbf{z}(t)}{dt} = f_\theta(\mathbf{z}(t), t), \quad \mathbf{z}(0) = \mathbf{x}, \quad \mathbf{z}(1) = \mathbf{z}
+$$
+
+#### **Instantaneous change of variables**
+
+$$
+\frac{\partial \log p_t(\mathbf{z}(t))}{\partial t} = -\text{tr}\left(\frac{\partial f_\theta}{\partial \mathbf{z}(t)}\right)
+$$
+
+#### **Why?**
+
+- Unrestricted architectures (no invertibility constraints)
+- Memory-efficient backpropagation (adjoint method)
+- Continuous-time dynamics
+
+#### **Why not?**
+- Expensive trace computation (workarounds exist)
+
+---
+
+## Takeaways
+
+#### **Nice attributes**
+
+- Exact likelihood evaluation
+    - Proper probabilistic modeling
+- Bijective transformations 
+    - Rfficient sampling and density estimation
+- Stable training (no adversarial dynamics)
+
+#### **Limitations**
+
+- Architectural constraints limit expressiveness
+- Jacobian determinant computation can be expensive
+- Often require many layers for complex distributions
+
+#### **Current status (2025)**
+
+- Foundation for diffusion (score-based generative modeling)
+- Useful for **uncertainty quantification** in ML
+
+---
+
+## References
+
+::: {#refs}
+:::
