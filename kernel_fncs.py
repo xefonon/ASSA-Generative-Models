@@ -8,6 +8,30 @@ from typing import Union, Tuple
 from utils import plot_2d_field
 import matplotlib.pyplot as plt
 
+def assemble_block_cov(K_rr: torch.Tensor, K_ri: torch.Tensor) -> torch.Tensor:
+    """
+    Assemble the 2-block covariance matrix (stacked real/imag ordering):
+        K_full = [[K_rr, K_ri],
+                  [K_ri.T, K_rr]]
+    For cross-covariances between two different sets (n x m) we return
+    K_cross_full shaped (2n x 2m) with blocks:
+        [[K_rr, K_ri],
+         [K_ri, K_rr]]
+    Note: when assembling train-train (square, same inputs) use transpose on bottom-left
+    to ensure proper dimensions/symmetry. Caller should choose what is appropriate.
+    """
+    n, m = K_rr.shape
+    # If square (n==m), place K_ri.T on bottom-left to ensure symmetry for train-train
+    if n == m:
+        top = torch.cat([K_rr, K_ri], dim=1)                # [n, 2n]
+        bottom = torch.cat([K_ri.transpose(-1, -2), K_rr], dim=1)  # [n, 2n]
+        K_full = torch.cat([top, bottom], dim=0)            # [2n, 2n]
+    else:
+        # Cross-covariance between different sets: bottom-left uses K_ri (no transpose).
+        top = torch.cat([K_rr, K_ri], dim=1)                # [n, 2m]
+        bottom = torch.cat([K_ri, K_rr], dim=1)             # [n, 2m]
+        K_full = torch.cat([top, bottom], dim=0)            # [2n, 2m]
+    return K_full
 class IsotropicRBFKernel(Kernel):
     r"""
     Standard isotropic RBF kernel:
@@ -137,32 +161,21 @@ class RealPartPlaneWaveKernel(Kernel):
         K_rr = torch.sum(W * torch.cos(kD), dim=-1)  # [n1, n2]
         return K_rr
 
+
 class ComplexPlaneWaveKernel(Kernel):
     """
-    Composite kernel for a proper complex Gaussian Process modeled via
-    plane-wave spectral expansion.
-
-    Builds the full 2N × 2N block covariance:
-        K = [[K_rr, K_ri],
-             [K_riᵀ, K_rr]]
-
-    where:
-        K_rr(x,x') = Σ_l 0.5 σ_l cos(k d_lᵀ(x - x'))
-        K_ri(x,x') = Σ_l 0.5 σ_l sin(k d_lᵀ(x - x'))
-
-    Args:
-        params: dict
-            - 'sigma_l_init': Initial directional weights (default 1.0)
-            - 'k': Wavenumber
-        basis_directions: Tensor [N_directions, spatial_dim] with unit directions
+    Complex plane-wave kernel producing covariance for stacked input set.
+    Expected input: train_x_stacked of shape [2N, D] where first N rows are
+    positions for real part, next N rows identical positions for imag part.
+    Block form:
+        [[K_rr, K_ri],
+         [K_riᵀ, K_rr]]
     """
     has_lengthscale = False
 
     def __init__(self, params: dict, basis_directions: torch.Tensor, **kwargs):
         super().__init__(**kwargs)
         N_dir = basis_directions.size(0)
-
-        # Trainable per-direction amplitudes σ_l
         self.register_parameter(
             "sigma_l",
             nn.Parameter(torch.ones(N_dir) * float(params.get("sigma_l_init", 1.0)))
@@ -170,39 +183,65 @@ class ComplexPlaneWaveKernel(Kernel):
         self.k = float(params.get("k", 1.0))
         self.register_buffer("directions", basis_directions)
 
-    def _compute_components(self, x1, x2):
-        """Compute cosine (real-real) and sine (real-imag) components."""
-        D = x1.unsqueeze(1) - x2.unsqueeze(0)  # [n1, n2, d]
-        D_proj = torch.einsum("ijd, Ld -> ijL", D, self.directions)  # [n1, n2, L]
-        kD = self.k * D_proj
-        W = self.sigma_l.unsqueeze(0).unsqueeze(0) / 2.0  # [1,1,L]
-
-        K_rr = torch.sum(W * torch.cos(kD), dim=-1)
-        K_ri = torch.sum(W * torch.sin(kD), dim=-1)
+    def _components(self, X, Y):
+        # X: [N,D], Y:[M,D]
+        D = X.unsqueeze(1) - Y.unsqueeze(0)          # [N,M,D]
+        proj = torch.einsum("nmd,Ld->nmL", D, self.directions)  # [N,M,L]
+        kproj = self.k * proj
+        w = self.sigma_l.unsqueeze(0).unsqueeze(0) / 2.0
+        K_rr = torch.sum(w * torch.cos(kproj), dim=-1)  # [N,M]
+        K_ri = torch.sum(w * torch.sin(kproj), dim=-1)  # [N,M]
         return K_rr, K_ri
 
-    def forward(self, x1, x2, diag=False, **params):
-        # Handle diagonal directly
+    def forward(self, x1: torch.Tensor, x2: torch.Tensor, diag: bool = False, **params):
+        # Expect stacked layout: first half real, second half imag
+        n1 = x1.size(0) // 2
+        n2 = x2.size(0) // 2
+        X1_real = x1[:n1]
+        X1_imag = x1[n1:]
+        X2_real = x2[:n2]
+        X2_imag = x2[n2:]
+
         if diag:
-            n = x1.size(0)
+            # Diagonal of full 2N×2N
             diag_val = self.sigma_l.sum() / 2.0
-            return torch.cat([
-                diag_val * torch.ones(n, device=x1.device),
-                diag_val * torch.ones(n, device=x1.device)
-            ])
+            return diag_val * torch.ones(n1*2, device=x1.device)
 
-        # Compute components
-        K_rr, K_ri = self._compute_components(x1, x2)
+        # Compute needed blocks
+        K_rr, K_ri = self._components(X1_real, X2_real)          # real-real & real-imag (same positions)
+        # For cross blocks we reuse symmetry with proper transposes
+        if n1 == n2 and torch.allclose(X1_real, X2_real):
+            top = torch.cat([K_rr, K_ri], dim=1)                 # [N,2N]
+            bottom = torch.cat([K_ri.transpose(-1, -2), K_rr], dim=1)
+            K_full = torch.cat([top, bottom], dim=0)             # [2N,2N]
+            # Jitter
+            K_full = K_full + 1e-6 * torch.eye(K_full.size(0), device=K_full.device)
+            return K_full
+        else:
+            # Cross-covariance (train vs test)
+            # Need K_rr(X1_real,X2_real) and K_ri(X1_real,X2_real)
+            # Use same values for real-imag pairing
+            top = torch.cat([K_rr, K_ri], dim=1)                 # [N,2M]
+            bottom = torch.cat([K_ri, K_rr], dim=1)              # [N,2M]
+            K_cross = torch.cat([top, bottom], dim=0)            # [2N,2M]
+            return K_cross
 
-        # Cross-covariance mode (used for test/train predictions)
-        if x1.size(0) != x2.size(0):
-            return K_rr, K_ri, K_ri.transpose(-1, -2), K_rr
+class ComplexGPModel(gpytorch.models.ExactGP):
+    """
+    Exact GP using ComplexPlaneWaveKernel with stacked inputs.
+    train_x_stacked: [2N,D] duplicated positions.
+    train_y_stacked: [2N] = [y_real; y_imag].
+    """
+    def __init__(self, train_x_stacked, train_y_stacked, likelihood, kernel: ComplexPlaneWaveKernel):
+        super().__init__(train_x_stacked, train_y_stacked, likelihood)
+        self.mean_module = gpytorch.means.ZeroMean()
+        self.covar_module = kernel
 
-        # Assemble full 2N × 2N block covariance
-        K_top = torch.cat([K_rr, K_ri], dim=1)
-        K_bottom = torch.cat([K_ri.transpose(-1, -2), K_rr], dim=1)
-        K_full = torch.cat([K_top, K_bottom], dim=0)
-        return K_full
+    def forward(self, x_stacked: torch.Tensor):
+        mean_half = self.mean_module(x_stacked[: x_stacked.size(0)//2])  # [N]
+        mean = torch.cat([mean_half, mean_half])                         # [2N]
+        cov = self.covar_module(x_stacked, x_stacked)
+        return gpytorch.distributions.MultivariateNormal(mean, cov)
 
 class ImagPartPlaneWaveKernel(Kernel):
     """
