@@ -35,11 +35,18 @@ $$
 \mathbf{x} = G_\theta(\mathbf{z}), \quad \mathbf{z} \sim p_z = \mathcal{N}(0, I)
 $$
 
+::: {.notes}
+- Implicit model: no tractable likelihood, we learn pushforward of Gaussian latent via adversarial signals.
+- Contrast: VAEs optimize ELBO (blurry), autoregressive = exact but slow sampling.
+- Adversarial game targets distributional alignment, not pointwise reconstruction.
+- Latent prior choice (usually isotropic Gaussian) encourages smooth interpolation manifold.
+:::
+
 ---
 
-## GAN Architecture
+## GAN Architecture {.smaller}
 
-![](./figs/simple_gan.png){fig-cap="GAN architecture: Generator produces samples, Discriminator distinguishes real from fake" fig-alt="Simple GAN architecture"}
+![](./figs/simple_gan.png){fig-cap="GAN architecture: Generator produces samples, Discriminator distinguishes real from fake" fig-alt="Simple GAN architecture" width=60%}
 
 - Replace maximum likelihood with a discriminative objective
 
@@ -68,6 +75,11 @@ $$
 - Discriminator maximizes for correct classification of real vs. fake
 - Generator minimizes for probability of discriminator being correct on fake samples
 
+::: {.notes}
+- Objective = two-player minimax; saddle point sought with alternating stochastic gradients.
+- Discriminator: logistic classifier; generator: maps latent noise to data space.
+:::
+
 ## GANs and "Minimax" Game
 
 #### **Training alternates between**
@@ -76,6 +88,11 @@ $$
 2. Update $G$: minimize $V(D,G)$ for fixed $D$
 
 [@goodfellow2014generative]
+
+::: {.notes}
+- Architecture can be minimal: MLP/CNN symmetry often helps; avoid excessive discriminator capacity early.
+- Training instantiates alternating (approximate) best responses—no global convexity.
+:::
 
 ---
 
@@ -101,6 +118,13 @@ $$
 
 - Optimal discriminator "encodes" the density ratio between real and generated distributions.
 
+::: {.notes}
+- Goal: for fixed generator, find D that maximizes expected log-likelihood over real + fake samples.
+- Write objective pointwise; optimize each x independently (integral separates).
+- Set derivative wrt D(x) to zero ⇒ solve simple rational equation.
+- Result is density ratio: probability real divided by total (real + fake).
+:::
+
 ---
 
 ## Generator Objective is the JS Divergence {.smaller}
@@ -124,6 +148,12 @@ $$
 - At equilibrium, GAN training minimises JS divergence. 
 - Ideally $p_G = p_{data}$ with $D^*(\mathbf{x}) = \frac{1}{2}$ everywhere.
 
+::: notes
+
+- At equilibrium p_G = p_data ⇒ D*(x)=1/2 everywhere (discriminator becomes maximally uncertain).
+- Provides intuition: training discriminator well approximates local ratios; generator then adjusts to flatten these toward 1/2.
+
+:::
 ---
 
 ## Training Instabilities
@@ -140,6 +170,12 @@ $$
 
 Then $\log(1-D^*(G(\mathbf{z}))) \approx 0$ which leads to vanishing gradients for $G$.
 
+::: {.notes}
+- Early disjoint supports: discriminator becomes perfect ⇒ generator sees near-zero gradient.
+- Pathology aggravated by high-capacity D, small batch, improper init.
+- Mitigations: label smoothing, adding noise (instance noise), weaker D schedule.
+:::
+
 ## Training Instabilities
 
 ### **Non-saturating alternative**
@@ -153,6 +189,12 @@ $$
 - Same fixed point (both maximized when $D(G(\mathbf{z})) = \frac{1}{2}$)
 - Provides stronger gradients when $D$ is confident
 - No longer minimises JS divergence, but KL$(p_G \| p_{data})$
+
+::: {.notes}
+- Non-saturating trick flips objective sign to amplify gradients when D confident.
+- Changes implicit divergence toward forward KL flavor around optimum.
+- Empirically accelerates convergence without altering fixed point set.
+:::
 
 ---
 
@@ -168,7 +210,62 @@ $$
 
 where $\Pi(p_{data}, p_G)$ is the set of all joint distributions with marginals $p_{data}$ and $p_G$.
 
+```{python}
+#| label: fig-w1-1d
+#| fig-cap: "1D Wasserstein-1 distance: shaded area between CDFs equals W1 (≈ mean transport cost)."
+#| echo: false
+import numpy as np, matplotlib.pyplot as plt, math
+
+# Two 1D distributions: p_data = N(0,1), p_G = N(1.2, 1)
+xs = np.linspace(-4, 5, 1200)
+def pdf(mu, x):
+    return (1/np.sqrt(2*np.pi))*np.exp(-0.5*(x-mu)**2)
+
+p_data = pdf(0.0, xs)
+p_gen  = pdf(1.2, xs)
+
+# CDFs via cumulative trapezoid
+cdf_data = np.cumsum(p_data); cdf_data /= cdf_data[-1]
+cdf_gen  = np.cumsum(p_gen);  cdf_gen  /= cdf_gen[-1]
+
+# 1D formula: W1 = ∫ |F_data(x) - F_gen(x)| dx
+w1 = np.trapz(np.abs(cdf_data - cdf_gen), xs)
+
+fig, ax = plt.subplots(1, 2, figsize=(10,3))
+
+# PDFs
+ax[0].plot(xs, p_data, label='p_data (μ=0)', lw=2)
+ax[0].plot(xs, p_gen,  label='p_G (μ=1.2)', lw=2)
+ax[0].set_title('PDFs')
+ax[0].set_xlabel('x')
+ax[0].set_ylabel('density')
+ax[0].legend(frameon=False)
+ax[0].grid(alpha=0.2)
+
+# CDFs + shaded |difference|
+ax[1].plot(xs, cdf_data, label='F_data', lw=2)
+ax[1].plot(xs, cdf_gen,  label='F_G', lw=2)
+ax[1].fill_between(xs, cdf_data, cdf_gen, color='orange', alpha=0.35, label='|ΔCDF| area')
+ax[1].set_title(f'CDFs (W1 ≈ {w1:.3f})')
+ax[1].set_xlabel('x')
+ax[1].set_ylabel('CDF')
+ax[1].legend(frameon=False)
+ax[1].grid(alpha=0.2)
+
+plt.tight_layout()
+```
+
+::: {.notes}
+- I promise this will make sense afterwards.
+- What do we want from GANs? To match distributions!
+- Earth-mover distance equation: inf (greatest lower bound) over couplings γ chooses optimal “transport plan” moving fake mass onto real with minimal total cost ||x−y||.
+- Intuition: How much “work” needed to reshape p_G into p_data; large support shifts ⇒ larger distance.
+- Hard directly because we must search over all joint distributions with correct marginals.
+:::
+
 ## Wasserstein GAN
+
+### Move one distribution closer to the other, with the least cost!
 
 #### **Kantorovich-Rubinstein duality**
 
@@ -178,8 +275,16 @@ $$
 
 where $\|f\|_L \leq 1$ means $f$ is 1-Lipschitz continuous.^[@arjovsky2017wasserstein]
 
+
 ::: aside
 A 1‑Lipschitz function means that if you nudge the input a little, the output moves by at most the same amount—no sudden jumps or spikes. (Formally $\|f(x) − f(y)\| \le \|x − y\|$).
+::: 
+
+::: {.notes}
+- I was a bit liberal with the nomenclature here, but this is what people use in the literature (f could be D)
+- Dual form replaces search over γ with a supremum (least upper bound) over 1-Lipschitz critic f: critic assigns higher scores to real vs fake.
+- Lipschitz bound (||f(x) − f(y)|| ≤ ||x − y||) prevents critic from exploding scores—otherwise distance meaningless.
+- the Better we enforce Lipschitz constraint (penalty / spectral norm), the better W1 estimate correlates with sample quality.
 :::
 
 ---
@@ -217,6 +322,16 @@ where $\mathcal{D}$ is the set of 1-Lipschitz functions.
    - Simple but leads to optimization difficulties
    - Biases weights toward extreme values
 
+::: {.notes}
+- Weight clipping: very simple but blunt; it squeezes the critic’s weights, harms expressiveness, and biases training.
+- Gradient penalty: adds a cost so the critic’s gradient norm stays near 1 on points between real and fake, keeping it smooth.
+- Interpolation trick: drawing straight lines between real and generated samples is a practical shortcut to enforce smoothness where transport likely happens.
+- Spectral normalization: scale each layer’s weight matrix by its largest singular value so the layer cannot change outputs too sharply (enforces smoothness).
+- Cheaper than gradient penalty (single power iteration) and stabilizes large conditional GANs.
+- Can still add a light gradient or Lipschitz penalty for extra safety if needed.
+- Reference corpus anchors historical evolution: adversarial → stability (WGAN/SN) → conditional / domain-specific adaptations.
+:::
+
 2. **Gradient penalty** (WGAN-GP)[@gulrajani2017improved]
    $$
    \mathcal{L}_D = \mathbb{E}_{\tilde{\mathbf{x}}}[D(\tilde{\mathbf{x}})] - \mathbb{E}_{\mathbf{x}}[D(\mathbf{x})] + \lambda \mathbb{E}_{\hat{\mathbf{x}}}\left[(\|\nabla_{\hat{\mathbf{x}}} D(\hat{\mathbf{x}})\|_2 - 1)^2\right]
@@ -238,11 +353,11 @@ where $\mathcal{D}$ is the set of 1-Lipschitz functions.
 
 | Variant | Discriminator Loss | Generator Loss | Distance/Divergence | Key Property |
 |---------|-------------------|----------------|---------------------|--------------|
-| **Vanilla GAN** | $-\mathbb{E}[\log D(\mathbf{x})] - \ \mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | $-\mathbb{E}[\log D(G(\mathbf{z}))]$ | KL$(p_G \| p_{data})$ | Non-saturating |
-| **Minimax GAN** | $-\mathbb{E}[\log D(\mathbf{x})] - \ \mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | $\mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | JS$(p_{data} \| p_G)$ | Saturating gradients |
-| **LSGAN** | $\frac{1}{2}\mathbb{E}[(D(\mathbf{x})-1)^2 + D(G(\mathbf{z}))^2]$ | $\frac{1}{2}\mathbb{E}[(D(G(\mathbf{z}))-1)^2]$ | Pearson $\chi^2$ | Stable, no sigmoid |
-| **Hinge GAN** | $\mathbb{E}[\max(0,1-D(\mathbf{x}))] + \mathbb{E}[\max(0,1+D(G(\mathbf{z})))]$ | $-\mathbb{E}[D(G(\mathbf{z}))]$ | Margin-based | Used in BigGAN |
-| **WGAN-GP** | $\mathbb{E}[D(G(\mathbf{z}))] - \mathbb{E}[D(\mathbf{x})] + \lambda_{GP}$ | $-\mathbb{E}[D(G(\mathbf{z}))]$ | $W_1$ distance | Most stable |
+| **Vanilla GAN** | $-\mathbb{E}[\log D(\mathbf{x})] - \newline \mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | $-\mathbb{E}[\log D(G(\mathbf{z}))]$ | KL$(p_G \| p_{data})$ | Non-saturating |
+| **Minimax GAN** | $-\mathbb{E}[\log D(\mathbf{x})] - \newline  \mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | $\mathbb{E}[\log(1-D(G(\mathbf{z})))]$ | JS$(p_{data} \| p_G)$ | Saturating gradients |
+| **LSGAN** | $\frac{1}{2}\mathbb{E}[(D(\mathbf{x})-1)^2 + \newline D(G(\mathbf{z}))^2]$ | $\frac{1}{2}\mathbb{E}[(D(G(\mathbf{z}))-1)^2]$ | Pearson $\chi^2$ | Stable, no sigmoid |
+| **Hinge GAN** | $\mathbb{E}[\max(0,1-D(\mathbf{x}))] + \newline \mathbb{E}[\max(0,1+D(G(\mathbf{z})))]$ | $-\mathbb{E}[D(G(\mathbf{z}))]$ | Margin-based | Used in BigGAN |
+| **WGAN-GP** | $\mathbb{E}[D(G(\mathbf{z}))] - \mathbb{E}[D(\mathbf{x})] + \newline \lambda_{GP}$ | $-\mathbb{E}[D(G(\mathbf{z}))]$ | $W_1$ distance | Most stable |
 
 [@goodfellow2014generative; @mao2017least; @miyato2018spectral; @arjovsky2017wasserstein]
 
@@ -297,6 +412,12 @@ plt.tight_layout()
 ```
 
 - Wasserstein distance provides useful gradients even when $p_{data}$ and $p_G$ have disjoint supports.
+
+::: {.notes}
+- JS gradient saturates when supports separate ⇒ generator stalls.
+- Wasserstein gives distance proportional to mass transport ⇒ informative gradients everywhere.
+- Smoother landscape reduces chaotic oscillations in updates.
+:::
 
 ---
 
@@ -602,6 +723,12 @@ $$
 #### - GANs remain influential in scientific literature despite rise of diffusion models
    - Foundation for many modern generative approaches
    - Excellent for conditional generation and domain translation
+
+::: {.notes}
+- GANs remain influential in scientific literature despite rise of diffusion models.
+- Foundation for many modern generative approaches.
+- Excellent for conditional generation and domain translation.
+:::
 
 ---
 ## GANs in Acoustics Applications {.smaller}

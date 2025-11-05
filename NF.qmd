@@ -26,11 +26,22 @@ $$
 \mathbf{z} \sim p_z(\mathbf{z}), \quad \mathbf{x} = f_\theta(\mathbf{z}), \quad f_\theta: \mathbb{R}^d \to \mathbb{R}^d \text{ invertible}
 $$
 
+::: {.notes}
+- Core idea: learn invertible map turning easy base (Gaussian) into complex data.
+- Invertibility gives exact log p(x) via change of variables.
+- Sampling and likelihood both cheap once Jacobian det tractable.
+:::
+
 #### **Change of variables formula**
 
 $$
 p_\theta(\mathbf{x}) = p_z(f_\theta^{-1}(\mathbf{x})) \left|\det \frac{\partial f_\theta^{-1}}{\partial \mathbf{x}}\right|
 $$
+
+::: {.notes}
+- Formula: pushforward density = base density at inverse point × volume correction (determinant).
+- Determinant term accounts for local stretching/shrinking of space.
+:::
 
 ## Normalizing Flows
 
@@ -43,6 +54,13 @@ $$
 - Architectural constraints (must be invertible with tractable Jacobian)
 
 [@rezende2015variational; @dinh2016density]
+
+::: {.notes}
+- Exact likelihood unlike GANs (no discriminator) and no variational bound gap like VAEs.
+- Deterministic invertible mapping: direct z ↔ x without iterative refinement.
+- Must design layers with easy inverse + Jacobian (limits flexibility).
+- Often need composition depth for rich distributions.
+:::
 
 ---
 
@@ -66,6 +84,14 @@ where $\mathbf{z}_0 = \mathbf{z}$, $\mathbf{z}_k = f_k(\mathbf{z}_{k-1})$, and $
 
 - To train, maximize log-likelihood directly via gradient descent.
 
+::: {.notes}
+- Stack several simple invertible transforms to approximate complex map.
+- Each layer contributes additive log-det term for total log-likelihood.
+- Decomposition: base log p(z_0) minus sum of log |det J_k|.
+- Efficient if each det is cheap (triangular / diagonal / structured).
+
+:::
+
 
 ---
 
@@ -84,21 +110,81 @@ $$
 \end{align}
 $$
 
+Jacobian (block triangular)
+$$
+J = \frac{\partial \mathbf{y}}{\partial \mathbf{x}} =
+\begin{bmatrix}
+I & 0 \\
+\frac{\partial \mathbf{y}_B}{\partial \mathbf{x}_A} & \operatorname{diag}(\exp(s(\mathbf{x}_A)))
+\end{bmatrix}
+\quad\Rightarrow\quad
+\det J = \prod_{i} \exp(s_i(\mathbf{x}_A)) = \exp\!\Big(\sum_i s_i(\mathbf{x}_A)\Big)
+$$
+
 - $s(\cdot), t(\cdot)$ are neural networks (scale and translation)
 - Jacobian is **triangular** so determinant is product of diagonal $\mathcal{O}(d)$
 - Inverse is trivial $\mathbf{x}_B = (\mathbf{y}_B - t(\mathbf{x}_A)) \odot \exp(-s(\mathbf{x}_A))$
 
+::: {.notes}
+- Partition variables: keep one part unchanged, transform the other conditioned on it.
+- Yields triangular Jacobian ⇒ determinant is product of diagonal terms.
+- Forward and inverse both cheap; scaling via exp ensures positivity.
+- Invertible 1×1 conv mixes channels (learned permutation).
+- Actnorm stabilizes early training by data-dependent init.
+- Multi-scale splits capture global + fine detail efficiently.
+
+:::
+
 ## Normalizing Flows Building Blocks {.smaller}
 
-### Coupling Layers
+### Glow Model (great for images and structured data)
 
-#### **Glow improvements**^[@kingma2018glow]
+#### **Glow improvements on RealNVP**^[@kingma2018glow]
 
-- Invertible $1×1$ convolutions for mixing channels
+:::: {.columns}
+
+::: {.column width="60%"}
+
+
+- Invertible $1×1$ convolutions for mixing channels with learned learned bias  $b_c$ and scale $s_c$ per channel
+
 - Actnorm (activation normalization) for stable training
 - Multi-scale architecture
 
+$$
+\text{Invertible }1{\times}1\text{ conv:}\quad \mathbf{y}_{h,w} = W\,\mathbf{x}_{h,w},\; W\in \mathbb{R}^{C\times C},\; \det W \neq 0
+$$
+
+Jacobian over full feature map $(H,W)$
+$$
+\log \left|\det \frac{\partial \mathbf{y}}{\partial \mathbf{x}}\right| = H\cdot W \cdot \log|\det W|
+$$
+
+$$
+\text{ActNorm: } \mathbf{y}_c = s_c(\mathbf{x}_c - b_c)
+\quad\Rightarrow\quad
+\log \left|\det J\right| = (H\cdot W)\sum_{c=1}^C \log |s_c|
+$$
+
+:::
+
+::: {.column width="40%"}
+
+![](figs/glow.png){fig-cap="Glow: invertible 1×1 conv + ActNorm + affine coupling in multi-scale levels." width="100%"}
+
+:::
+::::
+
 ---
+
+## Glow Model
+
+### Fancy (2018) generated faces
+
+![](figs/glow_faces.png){fig-cap="Celebrity faces from Glow paper" width="100%"}
+
+- the "lizard people" phase of generative models.
+
 
 ## Common Flow Architectures
 
@@ -111,6 +197,11 @@ $$
 | **Neural Spline Flows** | $\mathcal{O}(d)$ | Very high | Monotonic splines, more expressive |
 
 [@dinh2014nice; @dinh2016density; @kingma2018glow; @papamakarios2017masked; @durkan2019neural]
+
+::: {.notes}
+- Trade-offs: RealNVP/Glow fast determinants; autoregressive (MAF/IAF) higher expressiveness but costlier Jacobian.
+- Spline flows increase flexibility via piecewise monotonic transforms.
+:::
 
 ---
 
@@ -136,6 +227,14 @@ $$
 
 #### **Why not?**
 - Expensive trace computation (workarounds exist)
+
+::: {.notes}
+- Replace discrete stack with time-continuous dynamics (ODE).
+- Density evolution via trace of Jacobian (divergence of f).
+- Flexible vector fields; no strict layer design constraints.
+- Adjoint method lowers memory by recomputing states backward.
+
+:::
 
 ---
 
