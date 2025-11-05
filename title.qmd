@@ -42,8 +42,13 @@ brand:
           size: 1em
 author:
   - name: Xenofon Karakonstantis
-    affiliations: DSP & ML Engineer @ Demant
+    affiliations:
+      - name: Demant
+  - name: Samuel A. Verburg
+    affiliations:
+      - name: DTU Electro
 date: today
 date-format: long
 
 ---
+
