@@ -14,7 +14,7 @@ author:
     affiliations:
       - name: DTU Electro
 date: today
-bibliography: VI_ref.bib
+bibliography: VIref.bib
 link-citations: true
 ---
 
