@@ -11,7 +11,7 @@
 
   <meta name="author" content="Xenofon Karakonstantis">
   <meta name="author" content="Samuel A. Verburg">
-  <meta name="dcterms.date" content="2025-11-05">
+  <meta name="dcterms.date" content="2025-11-06">
   <title>Supervised learning methods - Generative models</title>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -172,7 +172,7 @@ Samuel A. Verburg
     </div>
 </div>
 
-  <p class="date">November 5, 2025</p>
+  <p class="date">November 6, 2025</p>
 </section>
 <section id="normalizing-flows" class="slide level2">
 <h2>Normalizing Flows</h2>
@@ -180,10 +180,43 @@ Samuel A. Verburg
 <p><span class="math display">\[
 \mathbf{z} \sim p_z(\mathbf{z}), \quad \mathbf{x} = f_\theta(\mathbf{z}), \quad f_\theta: \mathbb{R}^d \to \mathbb{R}^d \text{ invertible}
 \]</span></p>
+<aside class="notes">
+<ul>
+<li>Core idea: learn invertible map turning easy base (Gaussian) into complex data.</li>
+<li>Invertibility gives exact log p(x) via change of variables.</li>
+<li>Sampling and likelihood both cheap once Jacobian det tractable.</li>
+</ul>
+<style type="text/css">
+        span.MJX_Assistive_MathML {
+          position:absolute!important;
+          clip: rect(1px, 1px, 1px, 1px);
+          padding: 1px 0 0 0!important;
+          border: 0!important;
+          height: 1px!important;
+          width: 1px!important;
+          overflow: hidden!important;
+          display:block!important;
+      }</style></aside>
 <h4 id="change-of-variables-formula"><strong>Change of variables formula</strong></h4>
 <p><span class="math display">\[
 p_\theta(\mathbf{x}) = p_z(f_\theta^{-1}(\mathbf{x})) \left|\det \frac{\partial f_\theta^{-1}}{\partial \mathbf{x}}\right|
 \]</span></p>
+<aside class="notes">
+<ul>
+<li>Formula: pushforward density = base density at inverse point × volume correction (determinant).</li>
+<li>Determinant term accounts for local stretching/shrinking of space.</li>
+</ul>
+<style type="text/css">
+        span.MJX_Assistive_MathML {
+          position:absolute!important;
+          clip: rect(1px, 1px, 1px, 1px);
+          padding: 1px 0 0 0!important;
+          border: 0!important;
+          height: 1px!important;
+          width: 1px!important;
+          overflow: hidden!important;
+          display:block!important;
+      }</style></aside>
 </section>
 <section id="normalizing-flows-1" class="slide level2">
 <h2>Normalizing Flows</h2>
@@ -197,6 +230,24 @@ p_\theta(\mathbf{x}) = p_z(f_\theta^{-1}(\mathbf{x})) \left|\det \frac{\partial 
 <li>Architectural constraints (must be invertible with tractable Jacobian)</li>
 </ul>
 <p><span class="citation" data-cites="rezende2015variational dinh2016density">(<a href="#/references" role="doc-biblioref" onclick="">Rezende and Mohamed 2015</a>; <a href="#/references" role="doc-biblioref" onclick="">Dinh, Sohl-Dickstein, and Bengio 2017</a>)</span></p>
+<aside class="notes">
+<ul>
+<li>Exact likelihood unlike GANs (no discriminator) and no variational bound gap like VAEs.</li>
+<li>Deterministic invertible mapping: direct z ↔︎ x without iterative refinement.</li>
+<li>Must design layers with easy inverse + Jacobian (limits flexibility).</li>
+<li>Often need composition depth for rich distributions.</li>
+</ul>
+<style type="text/css">
+        span.MJX_Assistive_MathML {
+          position:absolute!important;
+          clip: rect(1px, 1px, 1px, 1px);
+          padding: 1px 0 0 0!important;
+          border: 0!important;
+          height: 1px!important;
+          width: 1px!important;
+          overflow: hidden!important;
+          display:block!important;
+      }</style></aside>
 </section>
 <section id="composition-of-flows" class="slide level2 smaller">
 <h2>Composition of Flows</h2>
@@ -213,6 +264,24 @@ p_\theta(\mathbf{x}) = p_z(f_\theta^{-1}(\mathbf{x})) \left|\det \frac{\partial 
 <ul>
 <li>To train, maximize log-likelihood directly via gradient descent.</li>
 </ul>
+<aside class="notes">
+<ul>
+<li>Stack several simple invertible transforms to approximate complex map.</li>
+<li>Each layer contributes additive log-det term for total log-likelihood.</li>
+<li>Decomposition: base log p(z_0) minus sum of log |det J_k|.</li>
+<li>Efficient if each det is cheap (triangular / diagonal / structured).</li>
+</ul>
+<style type="text/css">
+        span.MJX_Assistive_MathML {
+          position:absolute!important;
+          clip: rect(1px, 1px, 1px, 1px);
+          padding: 1px 0 0 0!important;
+          border: 0!important;
+          height: 1px!important;
+          width: 1px!important;
+          overflow: hidden!important;
+          display:block!important;
+      }</style></aside>
 </section>
 <section id="normalizing-flows-building-blocks" class="slide level2 smaller">
 <h2>Normalizing Flows Building Blocks</h2>
@@ -225,22 +294,75 @@ p_\theta(\mathbf{x}) = p_z(f_\theta^{-1}(\mathbf{x})) \left|\det \frac{\partial 
 \mathbf{y}_B &amp;= \mathbf{x}_B \odot \exp(s(\mathbf{x}_A)) + t(\mathbf{x}_A)
 \end{align}
 \]</span></p>
+<p>Jacobian (block triangular) <span class="math display">\[
+J = \frac{\partial \mathbf{y}}{\partial \mathbf{x}} =
+\begin{bmatrix}
+I &amp; 0 \\
+\frac{\partial \mathbf{y}_B}{\partial \mathbf{x}_A} &amp; \operatorname{diag}(\exp(s(\mathbf{x}_A)))
+\end{bmatrix}
+\quad\Rightarrow\quad
+\det J = \prod_{i} \exp(s_i(\mathbf{x}_A)) = \exp\!\Big(\sum_i s_i(\mathbf{x}_A)\Big)
+\]</span></p>
 <ul>
 <li><span class="math inline">\(s(\cdot), t(\cdot)\)</span> are neural networks (scale and translation)</li>
 <li>Jacobian is <strong>triangular</strong> so determinant is product of diagonal <span class="math inline">\(\mathcal{O}(d)\)</span></li>
 <li>Inverse is trivial <span class="math inline">\(\mathbf{x}_B = (\mathbf{y}_B - t(\mathbf{x}_A)) \odot \exp(-s(\mathbf{x}_A))\)</span></li>
 </ul>
+<aside class="notes">
+<ul>
+<li>Partition variables: keep one part unchanged, transform the other conditioned on it.</li>
+<li>Yields triangular Jacobian ⇒ determinant is product of diagonal terms.</li>
+<li>Forward and inverse both cheap; scaling via exp ensures positivity.</li>
+<li>Invertible 1×1 conv mixes channels (learned permutation).</li>
+<li>Actnorm stabilizes early training by data-dependent init.</li>
+<li>Multi-scale splits capture global + fine detail efficiently.</li>
+</ul>
+<style type="text/css">
+        span.MJX_Assistive_MathML {
+          position:absolute!important;
+          clip: rect(1px, 1px, 1px, 1px);
+          padding: 1px 0 0 0!important;
+          border: 0!important;
+          height: 1px!important;
+          width: 1px!important;
+          overflow: hidden!important;
+          display:block!important;
+      }</style></aside>
 <aside><ol class="aside-footnotes"><li id="fn1"><p><span class="citation" data-cites="dinh2016density">Dinh, Sohl-Dickstein, and Bengio (<a href="#/references" role="doc-biblioref" onclick="">2017</a>)</span></p></li></ol></aside></section>
 <section id="normalizing-flows-building-blocks-1" class="slide level2 smaller">
 <h2>Normalizing Flows Building Blocks</h2>
-<h3 id="coupling-layers-1">Coupling Layers</h3>
-<h4 id="glow-improvements"><strong>Glow improvements</strong><sup>1</sup></h4>
+<h3 id="glow-model-great-for-images-and-structured-data">Glow Model (great for images and structured data)</h3>
+<h4 id="glow-improvements-on-realnvp"><strong>Glow improvements on RealNVP</strong><sup>1</sup></h4>
+<div class="columns">
+<div class="column" style="width:60%;">
 <ul>
-<li>Invertible <span class="math inline">\(1×1\)</span> convolutions for mixing channels</li>
-<li>Actnorm (activation normalization) for stable training</li>
-<li>Multi-scale architecture</li>
+<li><p>Invertible <span class="math inline">\(1×1\)</span> convolutions for mixing channels with learned learned bias <span class="math inline">\(b_c\)</span> and scale <span class="math inline">\(s_c\)</span> per channel</p></li>
+<li><p>Actnorm (activation normalization) for stable training</p></li>
+<li><p>Multi-scale architecture</p></li>
 </ul>
+<p><span class="math display">\[
+\text{Invertible }1{\times}1\text{ conv:}\quad \mathbf{y}_{h,w} = W\,\mathbf{x}_{h,w},\; W\in \mathbb{R}^{C\times C},\; \det W \neq 0
+\]</span></p>
+<p>Jacobian over full feature map <span class="math inline">\((H,W)\)</span> <span class="math display">\[
+\log \left|\det \frac{\partial \mathbf{y}}{\partial \mathbf{x}}\right| = H\cdot W \cdot \log|\det W|
+\]</span></p>
+<p><span class="math display">\[
+\text{ActNorm: } \mathbf{y}_c = s_c(\mathbf{x}_c - b_c)
+\quad\Rightarrow\quad
+\log \left|\det J\right| = (H\cdot W)\sum_{c=1}^C \log |s_c|
+\]</span></p>
+</div><div class="column" style="width:40%;">
+<p><img data-src="figs/glow.png" style="width:100.0%" data-fig-cap="Glow: invertible 1×1 conv + ActNorm + affine coupling in multi-scale levels."></p>
+</div></div>
 <aside><ol class="aside-footnotes"><li id="fn2"><p><span class="citation" data-cites="kingma2018glow">Kingma and Dhariwal (<a href="#/references" role="doc-biblioref" onclick="">2018</a>)</span></p></li></ol></aside></section>
+<section id="glow-model" class="slide level2">
+<h2>Glow Model</h2>
+<h3 id="fancy-2018-generated-faces">Fancy (2018) generated faces</h3>
+
+<img data-src="figs/glow_faces.png" style="width:100.0%" data-fig-cap="Celebrity faces from Glow paper" class="r-stretch"><ul>
+<li>the “lizard people” phase of generative models.</li>
+</ul>
+</section>
 <section id="common-flow-architectures" class="slide level2">
 <h2>Common Flow Architectures</h2>
 <table class="caption-top">
@@ -292,6 +414,22 @@ p_\theta(\mathbf{x}) = p_z(f_\theta^{-1}(\mathbf{x})) \left|\det \frac{\partial 
 </tbody>
 </table>
 <p><span class="citation" data-cites="dinh2014nice dinh2016density kingma2018glow papamakarios2017masked durkan2019neural">(<a href="#/references" role="doc-biblioref" onclick="">Dinh, Krueger, and Bengio 2014</a>; <a href="#/references" role="doc-biblioref" onclick="">Dinh, Sohl-Dickstein, and Bengio 2017</a>; <a href="#/references" role="doc-biblioref" onclick="">Kingma and Dhariwal 2018</a>; <a href="#/references" role="doc-biblioref" onclick="">Papamakarios, Pavlakou, and Murray 2017</a>; <a href="#/references" role="doc-biblioref" onclick="">Durkan et al. 2019</a>)</span></p>
+<aside class="notes">
+<ul>
+<li>Trade-offs: RealNVP/Glow fast determinants; autoregressive (MAF/IAF) higher expressiveness but costlier Jacobian.</li>
+<li>Spline flows increase flexibility via piecewise monotonic transforms.</li>
+</ul>
+<style type="text/css">
+        span.MJX_Assistive_MathML {
+          position:absolute!important;
+          clip: rect(1px, 1px, 1px, 1px);
+          padding: 1px 0 0 0!important;
+          border: 0!important;
+          height: 1px!important;
+          width: 1px!important;
+          overflow: hidden!important;
+          display:block!important;
+      }</style></aside>
 </section>
 <section id="continuous-normalizing-flows-cnfs" class="slide level2 smaller">
 <h2>Continuous Normalizing Flows (CNFs)</h2>
@@ -313,6 +451,24 @@ p_\theta(\mathbf{x}) = p_z(f_\theta^{-1}(\mathbf{x})) \left|\det \frac{\partial 
 <ul>
 <li>Expensive trace computation (workarounds exist)</li>
 </ul>
+<aside class="notes">
+<ul>
+<li>Replace discrete stack with time-continuous dynamics (ODE).</li>
+<li>Density evolution via trace of Jacobian (divergence of f).</li>
+<li>Flexible vector fields; no strict layer design constraints.</li>
+<li>Adjoint method lowers memory by recomputing states backward.</li>
+</ul>
+<style type="text/css">
+        span.MJX_Assistive_MathML {
+          position:absolute!important;
+          clip: rect(1px, 1px, 1px, 1px);
+          padding: 1px 0 0 0!important;
+          border: 0!important;
+          height: 1px!important;
+          width: 1px!important;
+          overflow: hidden!important;
+          display:block!important;
+      }</style></aside>
 </section>
 <section id="takeaways" class="slide level2">
 <h2>Takeaways</h2>
